@@ -4,9 +4,12 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from note_utils import STATUS_VALUES, now_iso, replace_frontmatter_value
 from redaction import SensitiveContentError, require_safe_or_confirmed

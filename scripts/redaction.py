@@ -6,7 +6,7 @@ import re
 
 ASSIGNMENT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
-        re.compile(r"(?i)\b(password|passwd|pwd)(\s*[:=]\s*)(\S+)"),
+        re.compile(r"(?i)\b(password|passwd|pwd|pw)(\s*[:=]\s*)(\S+)"),
         r"\1\2[REDACTED:PASSWORD]",
     ),
     (

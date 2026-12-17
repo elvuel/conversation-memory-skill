@@ -1,22 +1,27 @@
 # Conversation Memory Skill
 
-[![Codex Skill](https://img.shields.io/badge/Codex-Skill-412991?logo=openai&logoColor=white)](https://github.com/elvuel/conversation-memory-skill)
-[![Conversation Memory](https://img.shields.io/badge/Purpose-Conversation%20Memory-2ea44f)](https://github.com/elvuel/conversation-memory-skill)
-[![Sensitive Data Redaction](https://img.shields.io/badge/Sensitive%20Data-Redacted-1f6feb)](https://github.com/elvuel/conversation-memory-skill)
+[![Agent Skills](https://img.shields.io/badge/Format-Agent%20Skills-8A2BE2)](https://github.com/elvuel/conversation-memory-skill)
+[![Harnesses](https://img.shields.io/badge/Harnesses-Codex%20%7C%20Claude%20%7C%20Cline%20%7C%20dsh%20%7C%20WorkBuddy%20%7C%20Continue-2ea44f)](https://github.com/elvuel/conversation-memory-skill)
+[![Conversation Memory](https://img.shields.io/badge/Purpose-Conversation%20Memory-1f6feb)](https://github.com/elvuel/conversation-memory-skill)
+[![Sensitive Data Redaction](https://img.shields.io/badge/Sensitive%20Data-Redacted-b60205)](https://github.com/elvuel/conversation-memory-skill)
 [![Last Commit](https://img.shields.io/github/last-commit/elvuel/conversation-memory-skill)](https://github.com/elvuel/conversation-memory-skill/commits/main)
 [![GitHub Stars](https://img.shields.io/github/stars/elvuel/conversation-memory-skill?style=social)](https://github.com/elvuel/conversation-memory-skill)
 
-> **English**: A Codex skill that captures the behavior-changing parts of a working conversation and saves them as reusable Markdown notes for replay, knowledge capture, audit trails, and later handoff.
+> **English**: A cross-harness skill that captures the behavior-changing parts of a working conversation and saves them as reusable Markdown notes for replay, knowledge capture, audit trails, and later handoff.
 >
-> **中文**：一个面向 Codex 的技能，用来把对话中真正影响执行结果的关键步骤、决策、验证和证据沉淀为可复用的 Markdown 记录，方便后续重现、知识复用、留痕与交接。
+> **中文**：一个跨 harness 的技能，用来把对话中真正影响执行结果的关键步骤、决策、验证和证据沉淀为可复用的 Markdown 记录，方便后续重现、知识复用、留痕与交接。
 
-A Codex skill for capturing the behavior-changing parts of a conversation and saving them as reusable Markdown notes.
+A skill for capturing the behavior-changing parts of a conversation and saving them as reusable Markdown notes.
+
+Works with Codex, Claude Code, Cline, DeepSeek Harness (`dsh`), and WorkBuddy, which all read the same `SKILL.md` format, plus Continue through a rules-file adapter.
+
+Switching harness mid-task prints a warning if a note with the same title already exists elsewhere, so one task does not silently split across two files.
 
 ## Quick Start
 
-Use this skill when you want Codex to keep a durable task note automatically while working.
+Use this skill when you want your agent to keep a durable task note automatically while working.
 
-### 1. Ask Codex normally
+### 1. Ask the agent normally
 
 ```text
 Help me build a TODO web app with React and TypeScript.
@@ -26,11 +31,19 @@ and reusable conclusions for later replay and knowledge reuse.
 
 ### 2. Let the skill capture the task note
 
-By default, the skill will create or reuse a note under the current workspace:
+By default, the skill will create or reuse a note under the current workspace, in the directory for the active harness:
 
 ```text
-<workspace>/.codex/memories/
+<workspace>/.codex/memories/      Codex
+<workspace>/.claude/memory/       Claude Code
+<workspace>/.cline/memory/        Cline
+<workspace>/.dsh/memory/          DeepSeek Harness
+<workspace>/.workbuddy/memory/    WorkBuddy
+<workspace>/.continue/memory/     Continue
+<workspace>/.agent-memory/        unknown harness
 ```
+
+See `references/harnesses.md` for the full table and for where to install the skill bundle in each harness.
 
 ### 3. Expect the note to capture only durable changes
 
@@ -59,8 +72,11 @@ The note does **not** keep raw secrets, passwords, tokens, card numbers, or othe
 ## Repository Layout
 
 - `SKILL.md` - skill entrypoint and operating rules
-- `agents/openai.yaml` - UI metadata
+- `agents/openai.yaml` - Codex UI metadata, ignored by other harnesses
+- `references/harnesses.md` - per-harness note directory, install path, and Continue adapter
+- `references/continue-rule.md` - rules-file adapter for Continue, which has no skill format
 - `references/memory-schema.md` - capture rules, note structure, and update mapping
+- `scripts/harnesses.py` - harness registry backing the `--harness` flag
 - `scripts/note_utils.py` - note matching, frontmatter helpers, and file naming logic
 - `scripts/redaction.py` - shared redaction helpers for note content
 - `scripts/create_memory_note.py` - creates or resumes a memory note
@@ -68,11 +84,13 @@ The note does **not** keep raw secrets, passwords, tokens, card numbers, or othe
 
 ## Usage
 
-Create or resume a neutral note for the same task:
+Create or resume a note for the same task:
 
 ```powershell
-python scripts/create_memory_note.py --title "Issue Reproduction" --workspace D:\projects\some-repo
+python scripts/create_memory_note.py --title "Issue Reproduction" --workspace D:\projects\some-repo --harness claude
 ```
+
+Omit `--harness` to use the neutral `.agent-memory/` directory. Pass `--base-dir` to override the harness default.
 
 If sensitive content is detected and you want to save the redacted version explicitly:
 
@@ -101,5 +119,7 @@ python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memorie
 ## Validation
 
 ```powershell
-python -m py_compile scripts/note_utils.py scripts/redaction.py scripts/create_memory_note.py scripts/update_memory_note.py
+python -m py_compile scripts/harnesses.py scripts/note_utils.py scripts/redaction.py scripts/create_memory_note.py scripts/update_memory_note.py
 ```
+
+The scripts also work when invoked by absolute path from any working directory, including under `python -I`.

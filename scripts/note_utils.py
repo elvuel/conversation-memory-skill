@@ -104,6 +104,29 @@ def resolve_existing_note(base_dir: Path, title: str) -> NoteMetadata | None:
     return matches[0]
 
 
+def find_same_title_elsewhere(
+    title: str, base_dirs: list[Path], exclude_dir: Path
+) -> list[Path]:
+    """Return notes with this title that live outside `exclude_dir`.
+
+    Searches only the given note directories, not the whole workspace, so a large
+    repo with node_modules is not scanned. Used to warn when the active harness
+    changed mid-task, which would otherwise fork one task across two notes.
+    """
+    found: list[Path] = []
+    for base_dir in base_dirs:
+        for candidate in iter_note_files(base_dir):
+            if exclude_dir in candidate.parents:
+                continue
+            try:
+                metadata = read_note_metadata(candidate)
+            except (OSError, UnicodeDecodeError):
+                continue
+            if metadata.title == title:
+                found.append(candidate)
+    return found
+
+
 def next_unique_note_path(base_dir: Path, slug: str, *, today: str | None = None) -> Path:
     date_prefix = today or now_iso()[:10]
     base_path = base_dir / f"{date_prefix}-{slug}.md"

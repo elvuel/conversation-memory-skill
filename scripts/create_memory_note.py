@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harnesses import HARNESSES, HARNESS_NAMES, get_harness, resolve_base_dir  # noqa: E402
 from note_utils import (
     AmbiguousNoteMatchError,
     STATUS_VALUES,
+    find_same_title_elsewhere,
     next_unique_note_path,
     now_iso,
     replace_frontmatter_value,
@@ -16,7 +21,6 @@ from note_utils import (
 from redaction import SensitiveContentError, require_safe_or_confirmed
 
 
-DEFAULT_BASE_DIR = ".codex/memories"
 VALID_MODES = ("repro", "knowledge", "audit")
 
 
@@ -39,9 +43,14 @@ def parse_args() -> argparse.Namespace:
         help="Workspace root used when --path is not provided",
     )
     parser.add_argument(
+        "--harness",
+        choices=HARNESS_NAMES,
+        help="Target harness. Selects the default note directory.",
+    )
+    parser.add_argument(
         "--base-dir",
-        default=DEFAULT_BASE_DIR,
-        help="Relative directory under the workspace for generated notes",
+        help="Directory for generated notes, relative to the workspace or "
+        "absolute. Overrides the harness default.",
     )
     parser.add_argument(
         "--status",
@@ -119,13 +128,30 @@ def main() -> int:
         note_path.parent.mkdir(parents=True, exist_ok=True)
     else:
         workspace = Path(args.workspace).expanduser().resolve()
-        base_dir = (workspace / args.base_dir).resolve()
+        harness = get_harness(args.harness)
+        base_dir = Path(resolve_base_dir(harness, args.base_dir)).expanduser()
+        if not base_dir.is_absolute():
+            base_dir = workspace / base_dir
+        base_dir = base_dir.resolve()
         base_dir.mkdir(parents=True, exist_ok=True)
         try:
             existing = resolve_existing_note(base_dir, safe_title)
         except AmbiguousNoteMatchError as exc:
             raise SystemExit(str(exc))
         note_path = existing.path if existing else next_unique_note_path(base_dir, slug, today=timestamp[:10])
+
+        other_dirs = [
+            (workspace / item.base_dir).resolve()
+            for item in HARNESSES.values()
+            if item.name != harness.name
+        ]
+        elsewhere = find_same_title_elsewhere(safe_title, other_dirs, base_dir)
+        if elsewhere:
+            print(
+                "WARNING a note with this title already exists under another harness "
+                f"directory: {', '.join(str(p) for p in elsewhere)}",
+                file=sys.stderr,
+            )
 
     if note_path.exists():
         content = note_path.read_text(encoding="utf-8")

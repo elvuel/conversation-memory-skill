@@ -1,4 +1,10 @@
 __pycache__/
 *.pyc
 .codex/
+.claude/memory/
+.cline/memory/
+.dsh/memory/
+.workbuddy/memory/
+.continue/memory/
+.agent-memory/
 *.lock

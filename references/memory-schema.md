@@ -84,7 +84,7 @@ When continuing the same task:
 Choose the destination in this order:
 
 1. Follow an existing project convention, if the repository already has one for notes, runbooks, ADRs, or task journals.
-2. Use `<workspace>/.codex/memories/` for personal, iterative, or session-scoped notes.
+2. Use the note directory for the active harness, listed in `references/harnesses.md`, for personal, iterative, or session-scoped notes.
 3. Use `docs/` only when the note is intended to be versioned and shared.
 
 Default file name:

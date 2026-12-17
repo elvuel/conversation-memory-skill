@@ -11,7 +11,9 @@ from harnesses import HARNESSES, HARNESS_NAMES, get_harness, resolve_base_dir  #
 from note_utils import (
     AmbiguousNoteMatchError,
     STATUS_VALUES,
+    find_near_title_matches,
     find_same_title_elsewhere,
+    format_note_candidates,
     next_unique_note_path,
     now_iso,
     replace_frontmatter_value,
@@ -79,21 +81,18 @@ def render_note(title: str, modes: list[str] | None, status: str, timestamp: str
         frontmatter_lines.extend(f"  - {mode}" for mode in modes)
     frontmatter_lines.append("---")
 
+    # Only the three sections a note almost always fills are pre-created.
+    # update_memory_note.py appends any other section on first use, so a note
+    # abandoned early does not leave eight empty headers behind.
     sections = [
-        "## Snapshot\n- Purpose:\n- Current status:\n",
-        "## Objective\n- \n",
-        "## Constraints\n- \n",
-        "## Effective Steps\n- \n",
-        "## Decisions\n- \n",
-        "## Commands And Artifacts\n- Commands:\n- Files:\n- Outputs:\n",
-        "## Validation\n- \n",
-        "## Risks And Open Questions\n- \n",
-        "## Reuse Notes\n- \n",
+        "## Snapshot\n",
+        "## Objective\n",
+        "## Effective Steps\n",
     ]
 
     if modes:
         if "repro" in modes:
-            sections.insert(4, "## Reproduction Steps\n- Preconditions:\n- Steps:\n- Observed result:\n")
+            sections.insert(3, "## Reproduction Steps\n- Preconditions:\n- Steps:\n- Observed result:\n")
         if "knowledge" in modes:
             sections.append("## Key Takeaways\n- \n")
         if "audit" in modes:
@@ -138,7 +137,22 @@ def main() -> int:
             existing = resolve_existing_note(base_dir, safe_title)
         except AmbiguousNoteMatchError as exc:
             raise SystemExit(str(exc))
-        note_path = existing.path if existing else next_unique_note_path(base_dir, slug, today=timestamp[:10])
+
+        matched_title = safe_title if existing else None
+        if existing:
+            note_path = existing.path
+        else:
+            near = find_near_title_matches(base_dir, safe_title)
+            if len(near) == 1:
+                note_path = near[0].path
+                matched_title = near[0].title
+            elif len(near) > 1:
+                raise SystemExit(
+                    "Multiple notes look like this task. Choose one with --path:\n"
+                    f"{format_note_candidates(near)}"
+                )
+            else:
+                note_path = next_unique_note_path(base_dir, slug, today=timestamp[:10])
 
         other_dirs = [
             (workspace / item.base_dir).resolve()
@@ -156,7 +170,10 @@ def main() -> int:
     if note_path.exists():
         content = note_path.read_text(encoding="utf-8")
         note_path.write_text(refresh_existing_note(content, timestamp, args.status), encoding="utf-8")
-        print(f"RESUMED {note_path}")
+        if matched_title and matched_title != safe_title:
+            print(f"RESUMED {note_path} (matched existing title: {matched_title!r})")
+        else:
+            print(f"RESUMED {note_path}")
         return 0
 
     note_path.write_text(
@@ -164,6 +181,9 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"CREATED {note_path}")
+    # Printing the update command with the path baked in removes the need to
+    # retype a long absolute path on every append.
+    print(f"NEXT python scripts/update_memory_note.py --path {note_path} --section <slug> --bullet <text>")
     return 0
 
 

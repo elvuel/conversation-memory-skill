@@ -34,12 +34,37 @@ def slugify(text: str) -> str:
     return slug or "memory-note"
 
 
+FRONTMATTER_PATTERN = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+
+
 def replace_frontmatter_value(content: str, key: str, value: str) -> str:
+    """Replace a key inside the frontmatter block only.
+
+    Scoping matters: an unscoped multiline search would rewrite a body line such
+    as a `status: complete` inside a fenced code block.
+    """
+    match = FRONTMATTER_PATTERN.match(content)
+    if not match:
+        return content
+    block = match.group(0)
     pattern = re.compile(rf"^({re.escape(key)}:\s*).*$", re.MULTILINE)
-    return pattern.sub(lambda match: f"{match.group(1)}{value}", content, count=1)
+    return content[: match.start()] + pattern.sub(
+        lambda m: f"{m.group(1)}{value}", block, count=1
+    ) + content[match.end() :]
+
+
+def has_frontmatter_key(content: str, key: str) -> bool:
+    match = FRONTMATTER_PATTERN.match(content)
+    if not match:
+        return False
+    return re.search(rf"^{re.escape(key)}:", match.group(0), re.MULTILINE) is not None
 
 
 def parse_frontmatter(content: str) -> dict[str, str]:
+    # A leading BOM would otherwise hide the opening delimiter and make resume
+    # miss an existing note, silently forking a second one.
+    if content.startswith("\ufeff"):
+        content = content[1:]
     if not content.startswith("---\n"):
         return {}
     end_index = content.find("\n---\n", 4)
@@ -89,6 +114,52 @@ def format_note_candidates(candidates: list[NoteMetadata]) -> str:
         updated_at = candidate.updated_at or "<missing-updated_at>"
         lines.append(f"- {candidate.path} | status={status} | updated_at={updated_at} | title={title}")
     return "\n".join(lines)
+
+
+def _title_tokens(text: str) -> list[str]:
+    return [token for token in re.split(r"[^a-z0-9]+", text.lower()) if len(token) >= 3]
+
+
+def _titles_match(left: str, right: str) -> bool:
+    """True when two titles share most of their meaningful words.
+
+    Substring comparison is too weak for real paraphrases: "fix-login-bug" and
+    "fixing-the-login-bug" share no substring. Matching on word prefixes catches
+    the inflection while still rejecting unrelated titles.
+    """
+    left_tokens, right_tokens = _title_tokens(left), _title_tokens(right)
+    if not left_tokens or not right_tokens:
+        return False
+    used: set[str] = set()
+    pairs = 0
+    for left_token in left_tokens:
+        for right_token in right_tokens:
+            if right_token in used:
+                continue
+            if (
+                left_token == right_token
+                or left_token.startswith(right_token)
+                or right_token.startswith(left_token)
+            ):
+                used.add(right_token)
+                pairs += 1
+                break
+    return pairs >= 2 and pairs >= 0.5 * min(len(left_tokens), len(right_tokens))
+
+
+def find_near_title_matches(base_dir: Path, title: str) -> list[NoteMetadata]:
+    """Return notes whose title names the same task as `title`.
+
+    Exact title equality misses the common case, where the same task is named
+    slightly differently each time ("Fix login bug" vs "fixing the login bug").
+    """
+    matches: list[NoteMetadata] = []
+    for note_path in iter_note_files(base_dir):
+        metadata = read_note_metadata(note_path)
+        candidates = [metadata.title or "", note_path.stem]
+        if any(_titles_match(title, candidate) for candidate in candidates):
+            matches.append(metadata)
+    return sorted(matches, key=lambda item: item.path.name)
 
 
 def resolve_existing_note(base_dir: Path, title: str) -> NoteMetadata | None:

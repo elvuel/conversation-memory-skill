@@ -32,11 +32,40 @@ SECTION_TITLES = {
 
 
 class FileLock:
-    def __init__(self, target: Path, timeout_seconds: float = 10.0, poll_seconds: float = 0.1):
+    def __init__(
+        self,
+        target: Path,
+        timeout_seconds: float = 10.0,
+        poll_seconds: float = 0.1,
+        stale_after_seconds: float = 60.0,
+    ):
         self.lock_path = target.with_suffix(target.suffix + ".lock")
         self.timeout_seconds = timeout_seconds
         self.poll_seconds = poll_seconds
+        self.stale_after_seconds = stale_after_seconds
         self.fd: int | None = None
+
+    def _is_stale(self) -> bool:
+        """True when the lock was left behind by a process that no longer holds it."""
+        try:
+            age = time.time() - self.lock_path.stat().st_mtime
+        except OSError:
+            return False
+        if age > self.stale_after_seconds:
+            return True
+        try:
+            pid = int(self.lock_path.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            return False
+        if pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
 
     def __enter__(self) -> "FileLock":
         deadline = time.time() + self.timeout_seconds
@@ -46,8 +75,19 @@ class FileLock:
                 os.write(self.fd, str(os.getpid()).encode("utf-8"))
                 return self
             except FileExistsError:
+                # A crashed writer leaves the lock forever; reclaim it rather than
+                # making the note permanently un-updatable.
+                if self._is_stale():
+                    try:
+                        self.lock_path.unlink()
+                        continue
+                    except OSError:
+                        pass
                 if time.time() >= deadline:
-                    raise TimeoutError(f"Timed out waiting for lock: {self.lock_path}")
+                    raise TimeoutError(
+                        f"Timed out waiting for lock: {self.lock_path}. "
+                        "If no other update is running, delete the lock file and retry."
+                    )
                 time.sleep(self.poll_seconds)
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -100,10 +140,23 @@ def parse_args() -> argparse.Namespace:
 
 
 def atomic_write(path: Path, content: str) -> None:
-    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", dir=path.parent) as handle:
+    # newline="" disables translation, so an LF note is not rewritten as CRLF on
+    # Windows and the file keeps whatever line endings it already had.
+    handle = tempfile.NamedTemporaryFile(
+        "w", delete=False, encoding="utf-8", newline="", dir=path.parent
+    )
+    temp_name = handle.name
+    try:
         handle.write(content)
-        temp_name = handle.name
-    os.replace(temp_name, path)
+        handle.flush()
+        os.fsync(handle.fileno())
+        handle.close()
+        os.replace(temp_name, path)
+    except BaseException:
+        handle.close()
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
 
 
 def update_frontmatter(content: str, timestamp: str, status: str | None) -> str:
@@ -117,8 +170,10 @@ def build_entries(args: argparse.Namespace, timestamp: str) -> list[str]:
     entries: list[str] = []
     prefix = f"[{timestamp}] " if args.timestamp_prefix else ""
     for bullet in args.bullet:
+        # Accept an already-dashed bullet so "- Outputs:" does not become "- - Outputs:".
+        bare_bullet = re.sub(r"^\s*[-*]\s+", "", bullet)
         safe_bullet = require_safe_or_confirmed(
-            bullet,
+            bare_bullet,
             allow_redacted_write=args.allow_redacted_write,
             field_name="bullet",
         )
@@ -136,26 +191,28 @@ def build_entries(args: argparse.Namespace, timestamp: str) -> list[str]:
 
 
 def upsert_section(content: str, title: str, entries: list[str], allow_duplicates: bool) -> str:
-    pattern = re.compile(rf"(?ms)^##\s+{re.escape(title)}\s*\n(.*?)(?=^##\s+|\Z)")
+    """Append entries to a section, preserving the section's existing formatting.
+
+    The body is kept verbatim and additions are placed after it, so blank lines,
+    nested bullets and fenced blocks survive every update. A blank line is
+    re-established before the next heading so sections stay separated.
+    """
+    pattern = re.compile(
+        rf"(?ms)^##\s+{re.escape(title)}\s*\n(.*?)(?=^##\s+|\Z)", re.IGNORECASE
+    )
     match = pattern.search(content)
     if match:
         body = match.group(1)
-        body_lines = body.splitlines()
-        meaningful_lines = [
-            line for line in body_lines if line.strip() and not re.match(r"^\s*-\s*$", line)
+        existing = {line.rstrip() for line in body.splitlines()}
+        existing.add(body.strip())
+        additions = [
+            entry
+            for entry in entries
+            if allow_duplicates or entry.rstrip() not in existing
         ]
-        existing_lines = {line.rstrip() for line in meaningful_lines}
-        additions = []
-        for entry in entries:
-            if allow_duplicates or entry.rstrip() not in existing_lines:
-                additions.append(entry)
         if not additions:
             return content
-        new_body = "\n".join(meaningful_lines)
-        if new_body:
-            new_body += "\n\n" + "\n".join(additions) + "\n"
-        else:
-            new_body = "\n".join(additions) + "\n"
+        new_body = body.rstrip("\n") + "\n\n" + "\n".join(additions) + "\n\n"
         return content[: match.start(1)] + new_body + content[match.end(1) :]
 
     append_block = f"## {title}\n" + "\n".join(entries) + "\n"
@@ -172,6 +229,11 @@ def main() -> int:
         raise SystemExit(str(exc))
     if not entries and not args.status:
         raise SystemExit("Nothing to update. Provide --bullet, --text, or --status.")
+
+    if not note_path.exists():
+        raise SystemExit(
+            f"No such note: {note_path}. Create it first with create_memory_note.py."
+        )
 
     with FileLock(note_path):
         content = note_path.read_text(encoding="utf-8")

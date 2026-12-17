@@ -39,16 +39,9 @@ Never store raw sensitive values in the note.
 
 ## Capture First
 
-During an agent conversation, the eventual use of a note is often unclear.
-
-Default rule:
-
-- capture first;
-- classify later;
-- do not guess mode, tags, audience, or downstream purpose;
-- prefer neutral facts over interpretation.
-
-If the eventual use becomes clear later, enrich the note then. Until that point, keep it general and reusable.
+Capture first and classify later. Do not guess mode, tags, audience, or
+downstream purpose; prefer neutral facts over interpretation. When the eventual
+use becomes clear, enrich the note then.
 
 ## Task Boundary
 
@@ -67,6 +60,8 @@ The note is a running memory, not a retrospective essay.
 - always update `updated_at` when the note changes.
 
 A good live update usually adds one or more bullets to an existing section instead of rewriting the whole file.
+
+`Snapshot` is the exception: it is a summary of current state, so rewrite it in place on every update. Append everywhere else.
 
 ## Resume And Match Rules
 
@@ -116,7 +111,9 @@ Keep the lifecycle small and predictable:
 
 ## Core Sections
 
-These sections are the default structure:
+A new note pre-creates only `Snapshot`, `Objective`, and `Effective Steps`. Any other section is appended by `update_memory_note.py` on first use, so an abandoned task does not leave empty headers behind.
+
+The full default structure is:
 
 1. `Snapshot` — a one-screen summary of the situation and current status.
 2. `Objective` — what the user needed and what counted as done.
@@ -148,21 +145,6 @@ Add these only when the intended use is already explicit:
 - `Reproduction Steps` for exact rerun instructions
 - `Key Takeaways` for distilled lessons or knowledge-base curation
 - `Trace` for audit-oriented request/action/evidence tracking
-
-## Update Rhythm
-
-Update the note when one of these happens:
-
-- the objective or constraints change;
-- a decision closes an open branch;
-- a command changes repository or environment state;
-- a bug is reproduced, diagnosed, fixed, or ruled out;
-- validation succeeds or fails;
-- the task stops and a handoff is needed.
-
-## Failure Handling
-
-Unless note capture is itself the user's primary goal, creation or update failures should be reported without blocking the main task.
 
 ## Quality Bar
 

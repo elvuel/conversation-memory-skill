@@ -1,14 +1,15 @@
 ---
 name: conversation-memory
 description: Capture the behavior-changing parts of the conversation into a durable Markdown note under .continue/memory/.
-globs:
 alwaysApply: true
 ---
 
 # Conversation Memory
 
 This rule ported from `SKILL.md` for Continue, which has no native skill format.
-Continue loads every `.continue/rules/*.md` file, so this rule is always active.
+Install it at `.continue/rules/conversation-memory.md`, or reference it from
+`~/.continue/config.yaml` — see `references/harnesses.md`. Continue loads every
+`.continue/rules/*.md` file, so this rule is always active.
 
 Write notes to `.continue/memory/YYYY-MM-DD-short-slug.md`.
 
@@ -24,8 +25,9 @@ Rules:
    branch, a command changes state, a bug is found or fixed, validation runs, or
    the task pauses.
 5. Capture only durable, behavior-changing facts. Skip small talk and dead ends.
-6. Never store raw secrets. Use `[REDACTED]`, `[REDACTED:PASSWORD]`, and
-   `[REDACTED:CARD]`, and confirm the redacted form with the user first.
+6. Never store raw secrets. Use `[REDACTED:PASSWORD]`, `[REDACTED:CODE]`,
+   `[REDACTED:SECRET]`, `[REDACTED:CARD]`, `[REDACTED:KEY]`, `[REDACTED:TOKEN]`,
+   and `[REDACTED:URL]`, and confirm the redacted form with the user first.
 7. Prefer append-first updates. Do not rewrite older content unless correcting a
    clear error.
 

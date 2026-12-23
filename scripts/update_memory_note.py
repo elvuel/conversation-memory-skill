@@ -44,6 +44,7 @@ class FileLock:
         self.poll_seconds = poll_seconds
         self.stale_after_seconds = stale_after_seconds
         self.fd: int | None = None
+        self.owner_pid: int = 0
 
     def _is_stale(self) -> bool:
         """True when the lock was left behind by a process that no longer holds it."""
@@ -64,6 +65,11 @@ class FileLock:
         except ProcessLookupError:
             return True
         except OSError:
+            # On win32 os.kill(pid, 0) raises OSError [WinError 87] for a dead
+            # process, not ProcessLookupError, so the branch above never fired
+            # and a crashed writer's lock survived until the mtime rule.
+            if sys.platform == "win32":
+                return True
             return False
         return False
 
@@ -72,7 +78,8 @@ class FileLock:
         while True:
             try:
                 self.fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                os.write(self.fd, str(os.getpid()).encode("utf-8"))
+                self.owner_pid = os.getpid()
+                os.write(self.fd, str(self.owner_pid).encode("utf-8"))
                 return self
             except FileExistsError:
                 # A crashed writer leaves the lock forever; reclaim it rather than
@@ -94,8 +101,13 @@ class FileLock:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
-        if self.lock_path.exists():
-            self.lock_path.unlink()
+        # Unlink only our own lock. A stale lock reclaimed by another process
+        # was deleted by us on exit, letting a third writer in concurrently.
+        try:
+            if self.lock_path.read_text(encoding="utf-8").strip() == str(self.owner_pid):
+                self.lock_path.unlink()
+        except OSError:
+            pass
 
 
 def parse_args() -> argparse.Namespace:
@@ -105,9 +117,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--path", required=True, help="Path to the memory note")
     parser.add_argument(
         "--section",
-        required=True,
         choices=tuple(SECTION_TITLES.keys()),
-        help="Target section slug",
+        help="Target section slug. Omit to change only --status.",
     )
     parser.add_argument(
         "--bullet",
@@ -130,6 +141,11 @@ def parse_args() -> argparse.Namespace:
         "--allow-duplicates",
         action="store_true",
         help="Append duplicates instead of skipping existing identical lines",
+    )
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="Replace the section body instead of appending. Use for Snapshot.",
     )
     parser.add_argument(
         "--allow-redacted-write",
@@ -161,7 +177,9 @@ def atomic_write(path: Path, content: str) -> None:
 
 def update_frontmatter(content: str, timestamp: str, status: str | None) -> str:
     updated = replace_frontmatter_value(content, "updated_at", timestamp)
-    if status and re.search(r"^status:\s*.*$", updated, flags=re.MULTILINE):
+    # No presence guard: replace_frontmatter_value now inserts a missing key, and
+    # the old search skipped it, so --status never landed on a hand-edited note.
+    if status:
         updated = replace_frontmatter_value(updated, "status", status)
     return updated
 
@@ -169,40 +187,112 @@ def update_frontmatter(content: str, timestamp: str, status: str | None) -> str:
 def build_entries(args: argparse.Namespace, timestamp: str) -> list[str]:
     entries: list[str] = []
     prefix = f"[{timestamp}] " if args.timestamp_prefix else ""
+    refused = 0
     for bullet in args.bullet:
         # Accept an already-dashed bullet so "- Outputs:" does not become "- - Outputs:".
+        # The leading indent is kept: stripping it flattened every sub-bullet to
+        # top level, so a nested detail could not be appended at all.
+        indent = re.match(r"^[ \t]+", bullet)
+        indent = indent.group(0) if indent else ""
         bare_bullet = re.sub(r"^\s*[-*]\s+", "", bullet)
-        safe_bullet = require_safe_or_confirmed(
-            bare_bullet,
-            allow_redacted_write=args.allow_redacted_write,
-            field_name="bullet",
-        )
-        entries.append(f"- {prefix}{safe_bullet}".rstrip())
+        try:
+            safe_bullet = require_safe_or_confirmed(
+                bare_bullet,
+                allow_redacted_write=args.allow_redacted_write,
+                field_name="bullet",
+            )
+        except SensitiveContentError:
+            refused += 1
+            continue
+        entries.append(f"{indent}- {prefix}{safe_bullet}".rstrip())
     if args.text:
-        block = require_safe_or_confirmed(
-            args.text.rstrip(),
-            allow_redacted_write=args.allow_redacted_write,
-            field_name="text",
+        try:
+            block = require_safe_or_confirmed(
+                args.text.rstrip(),
+                allow_redacted_write=args.allow_redacted_write,
+                field_name="text",
+            )
+        except SensitiveContentError:
+            refused += 1
+            block = None
+        if block is not None:
+            if prefix:
+                block = prefix + block
+            entries.append(block)
+    if refused and entries:
+        print(
+            f"WARNING {refused} item(s) in this call held sensitive content and were "
+            f"dropped; {len(entries)} were written.",
+            file=sys.stderr,
         )
-        if prefix:
-            block = prefix + block
-        entries.append(block)
+    if refused and not entries:
+        # Refusing one bullet used to discard the clean ones silently, and the
+        # user was never told how much of the call was lost.
+        raise SensitiveContentError(
+            f"Sensitive content detected; refusing raw write. {refused} item(s) in "
+            "this call were not written. Rerun with --allow-redacted-write to save "
+            "the redacted form."
+        )
     return entries
 
 
-def upsert_section(content: str, title: str, entries: list[str], allow_duplicates: bool) -> str:
+def _fence_aware_end(content: str, start: int) -> int:
+    """Index just past the last fenced line before the next real heading.
+
+    The lookahead `(?=^##\\s+)` cannot tell a heading from a line inside a code
+    block, so a bullet appended to `Trace` landed between the fence and its own
+    contents when the block held a line starting with `## `.
+    """
+    in_fence = False
+    offset = 0
+    for line in content[start:].splitlines(keepends=True):
+        if not in_fence and re.match(r"^##\s+", line):
+            break
+        # Fence lines count toward the offset even though they are skipped as
+        # boundaries; dropping them put the section end inside the fence.
+        if re.match(r"^\s*(```|~~~)", line):
+            in_fence = not in_fence
+        offset += len(line)
+    return start + offset
+
+
+def upsert_section(
+    content: str,
+    title: str,
+    entries: list[str],
+    allow_duplicates: bool,
+    replace: bool = False,
+) -> str:
     """Append entries to a section, preserving the section's existing formatting.
 
     The body is kept verbatim and additions are placed after it, so blank lines,
     nested bullets and fenced blocks survive every update. A blank line is
     re-established before the next heading so sections stay separated.
+
+    A blank line is inserted only when the section does not already end in a
+    list. Appending unconditionally doubled the file: every write left a trailing
+    blank that became the next bullet's separator, so 15 bullets cost 30 lines.
+
+    `replace` swaps the body instead of appending. Snapshot is a summary of
+    current state and was meant to be rewritten in place, but no code path could
+    do it, so it accumulated as a log of superseded summaries.
     """
-    pattern = re.compile(
-        rf"(?ms)^##\s+{re.escape(title)}\s*\n(.*?)(?=^##\s+|\Z)", re.IGNORECASE
+    heading = re.compile(
+        rf"^##[ \t]+{re.escape(title)}[ \t]*\r?$", re.IGNORECASE | re.MULTILINE
     )
-    match = pattern.search(content)
+    match = heading.search(content)
     if match:
-        body = match.group(1)
+        # Consume the heading's line break. body_start at the "\n" glued the first
+        # entry onto the heading under --replace.
+        body_start = match.end()
+        if content[body_start : body_start + 1] == "\r":
+            body_start += 1
+        if content[body_start : body_start + 1] == "\n":
+            body_start += 1
+        body_end = _fence_aware_end(content, body_start)
+        body = content[body_start:body_end]
+        if replace:
+            return content[:body_start] + "\n".join(entries) + "\n\n" + content[body_end:]
         existing = {line.rstrip() for line in body.splitlines()}
         existing.add(body.strip())
         additions = [
@@ -212,10 +302,18 @@ def upsert_section(content: str, title: str, entries: list[str], allow_duplicate
         ]
         if not additions:
             return content
-        new_body = body.rstrip("\n") + "\n\n" + "\n".join(additions) + "\n\n"
-        return content[: match.start(1)] + new_body + content[match.end(1) :]
+        stripped = body.rstrip("\n")
+        if not stripped:
+            sep = "\n"
+        else:
+            last = stripped.splitlines()[-1].lstrip()
+            # Continuing a list needs one newline, not none: the old gap of ""
+            # glued every appended bullet onto the previous one.
+            sep = "\n" if last.startswith(("-", "*", "+", ">")) else "\n\n"
+        new_body = stripped + sep + "\n".join(additions) + "\n\n"
+        return content[:body_start] + new_body + content[body_end:]
 
-    append_block = f"## {title}\n" + "\n".join(entries) + "\n"
+    append_block = f"## {title}\n\n" + "\n".join(entries) + "\n"
     return content.rstrip() + "\n\n" + append_block + "\n"
 
 
@@ -229,6 +327,8 @@ def main() -> int:
         raise SystemExit(str(exc))
     if not entries and not args.status:
         raise SystemExit("Nothing to update. Provide --bullet, --text, or --status.")
+    if not args.section and entries:
+        raise SystemExit("--section is required when appending bullets or text.")
 
     if not note_path.exists():
         raise SystemExit(
@@ -236,7 +336,8 @@ def main() -> int:
         )
 
     with FileLock(note_path):
-        content = note_path.read_text(encoding="utf-8")
+        with note_path.open(encoding="utf-8", newline="") as handle:
+            content = handle.read()
         updated = content
         if entries:
             updated = upsert_section(
@@ -244,6 +345,7 @@ def main() -> int:
                 SECTION_TITLES[args.section],
                 entries,
                 args.allow_duplicates,
+                args.replace,
             )
         status_changed = bool(
             args.status and not re.search(rf"^status:\s*{re.escape(args.status)}\s*$", content, flags=re.MULTILINE)

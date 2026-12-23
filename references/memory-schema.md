@@ -33,7 +33,7 @@ Never store raw sensitive values in the note.
 - detect passwords, card numbers, OTP codes, secrets, tokens, API keys, and similar credentials before writing;
 - refuse raw writes when such values are detected;
 - show only a redacted preview and require explicit confirmation before saving the redacted form;
-- prefer placeholders such as `[REDACTED]`, `[REDACTED:PASSWORD]`, and `[REDACTED:CARD]`;
+- prefer placeholders such as `[REDACTED:PASSWORD]`, `[REDACTED:CODE]`, `[REDACTED:SECRET]`, `[REDACTED:CARD]`, `[REDACTED:KEY]`, `[REDACTED:TOKEN]`, and `[REDACTED:URL]`;
 - if traceability matters, keep only the smallest safe fragment, such as a provider name or the last 4 digits of a card, and only when that detail is truly needed;
 - if a user message already contains sensitive data, preserve the event, not the raw value.
 
@@ -61,7 +61,7 @@ The note is a running memory, not a retrospective essay.
 
 A good live update usually adds one or more bullets to an existing section instead of rewriting the whole file.
 
-`Snapshot` is the exception: it is a summary of current state, so rewrite it in place on every update. Append everywhere else.
+`Snapshot` is the exception: it is a summary of current state, so rewrite it in place on every update — `update_memory_note.py --section snapshot --replace`. Append everywhere else.
 
 ## Resume And Match Rules
 

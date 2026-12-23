@@ -84,8 +84,10 @@ def render_note(title: str, modes: list[str] | None, status: str, timestamp: str
     # Only the three sections a note almost always fills are pre-created.
     # update_memory_note.py appends any other section on first use, so a note
     # abandoned early does not leave eight empty headers behind.
+    # Snapshot carries a prompt line, not an empty header. It is the first thing
+    # a stranger reads on handoff, and nothing else in the loop fills it.
     sections = [
-        "## Snapshot\n",
+        "## Snapshot\n- <one line: what is true right now>\n",
         "## Objective\n",
         "## Effective Steps\n",
     ]
@@ -119,9 +121,12 @@ def main() -> int:
     except SensitiveContentError as exc:
         raise SystemExit(str(exc))
 
-    slug = args.slug or slugify(safe_title)
+    # Slug from the raw title. Slugifying the redacted title turned a secret into
+    # a filename: "password=abc123" became 2026-12-23-password-redacted-password.md.
+    slug = args.slug or slugify(args.title)
     timestamp = now_iso()
 
+    matched_title: str | None = None
     if args.path:
         note_path = Path(args.path).expanduser().resolve()
         note_path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +143,6 @@ def main() -> int:
         except AmbiguousNoteMatchError as exc:
             raise SystemExit(str(exc))
 
-        matched_title = safe_title if existing else None
         if existing:
             note_path = existing.path
         else:
@@ -163,13 +167,20 @@ def main() -> int:
         if elsewhere:
             print(
                 "WARNING a note with this title already exists under another harness "
-                f"directory: {', '.join(str(p) for p in elsewhere)}",
+                f"directory: {', '.join(str(p) for p in elsewhere)}. "
+                "Continue that note instead: rerun with --path <that path>, or delete "
+                "the file just created.",
                 file=sys.stderr,
             )
 
     if note_path.exists():
-        content = note_path.read_text(encoding="utf-8")
-        note_path.write_text(refresh_existing_note(content, timestamp, args.status), encoding="utf-8")
+        with note_path.open(encoding="utf-8", newline="") as handle:
+            content = handle.read()
+        note_path.write_text(
+            refresh_existing_note(content, timestamp, args.status),
+            encoding="utf-8",
+            newline="",
+        )
         if matched_title and matched_title != safe_title:
             print(f"RESUMED {note_path} (matched existing title: {matched_title!r})")
         else:
@@ -179,11 +190,38 @@ def main() -> int:
     note_path.write_text(
         render_note(safe_title, modes, args.status, timestamp),
         encoding="utf-8",
+        newline="",
     )
     print(f"CREATED {note_path}")
     # Printing the update command with the path baked in removes the need to
     # retype a long absolute path on every append.
-    print(f"NEXT python scripts/update_memory_note.py --path {note_path} --section <slug> --bullet <text>")
+    # The path is absolute and the section list is inline: a relative
+    # `scripts/...` failed the moment it was pasted from the workspace cwd, which
+    # is where the user actually is.
+    updater = Path(__file__).resolve().with_name("update_memory_note.py")
+    print(
+        f"NEXT python \"{updater}\" --path \"{note_path}\" "
+        "--section effective-steps --bullet <text>"
+    )
+    print(
+        "SECTIONS "
+        + "|".join(
+            (
+                "snapshot",
+                "objective",
+                "constraints",
+                "effective-steps",
+                "reproduction-steps",
+                "decisions",
+                "commands-and-artifacts",
+                "validation",
+                "risks-and-open-questions",
+                "reuse-notes",
+                "key-takeaways",
+                "trace",
+            )
+        )
+    )
     return 0
 
 

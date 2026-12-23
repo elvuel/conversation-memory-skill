@@ -21,6 +21,21 @@ Switching harness mid-task prints a warning if a note with the same title alread
 
 Use this skill when you want your agent to keep a durable task note automatically while working.
 
+### 0. Install the bundle
+
+The repo is the bundle. Copy it into the harness's skill directory:
+
+```powershell
+# Claude Code, per project
+New-Item -ItemType Directory -Force .claude/skills | Out-Null
+Copy-Item -Recurse . .claude/skills/conversation-memory
+
+# Claude Code, global
+Copy-Item -Recurse . "$HOME/.claude/skills/conversation-memory"
+```
+
+Other harnesses: Codex `.agents/skills/conversation-memory/`, Cline `.cline/skills/conversation-memory/`, dsh `.dsh/skills/conversation-memory/`, WorkBuddy `~/.workbuddy/skills/conversation-memory/` (home only, no per-repo option). Continue has no skill format: copy `references/continue-rule.md` to `.continue/rules/conversation-memory.md`. Full table in `references/harnesses.md`.
+
 ### 1. Ask the agent normally
 
 ```text
@@ -90,7 +105,15 @@ Create or resume a note for the same task:
 python scripts/create_memory_note.py --title "Issue Reproduction" --workspace D:\projects\some-repo --harness claude
 ```
 
-Omit `--harness` to use the neutral `.agent-memory/` directory. Pass `--base-dir` to override the harness default.
+Omit `--harness` to use the neutral `.agent-memory/` directory. Pass `--base-dir` to override the harness default. `--harness` takes the lowercase key (`claude`, not `Claude Code`); there is no auto-detection, so it is always a manual flag. An empty or whitespace-only `--base-dir` is treated as not specified and falls back to the harness directory.
+
+Optional flags, not shown above: `--mode {repro,knowledge,audit}` (repeatable; adds `Reproduction Steps` / `Key Takeaways` / `Trace` sections and `modes:` frontmatter), `--slug`, `--path`, and `--status {in-progress,paused,complete}`.
+
+On the update script: `--text` appends a paragraph instead of a bullet, `--replace` swaps a section body instead of appending (use it for `Snapshot`), `--timestamp-prefix` dates the bullet, and `--allow-duplicates` keeps repeats.
+
+### Decide whether notes are committed
+
+Every default note directory is git-ignored, so notes stay local unless you say otherwise. Pick one and put it in the repo: keep notes private and do nothing, or write to `docs/` instead, or add an exception such as `!.claude/memory/shared/` to `.gitignore`. Note that this repo's own `.gitignore` ignores `.codex/` whole while the other six ignore only `<dir>/memory/`; match that asymmetry if you copy the lines.
 
 If sensitive content is detected and you want to save the redacted version explicitly:
 

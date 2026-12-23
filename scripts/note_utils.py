@@ -34,23 +34,44 @@ def slugify(text: str) -> str:
     return slug or "memory-note"
 
 
-FRONTMATTER_PATTERN = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+FRONTMATTER_PATTERN = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*\r?\n", re.DOTALL)
+
+
+def strip_bom(content: str) -> str:
+    return content[1:] if content.startswith("﻿") else content  # BOM
 
 
 def replace_frontmatter_value(content: str, key: str, value: str) -> str:
-    """Replace a key inside the frontmatter block only.
+    """Replace a key inside the frontmatter block, inserting it when absent.
 
     Scoping matters: an unscoped multiline search would rewrite a body line such
     as a `status: complete` inside a fenced code block.
+
+    The value class is `[ \\t]*`, not `\\s*`. `\\s` matches a newline, so a hand-edited
+    `title:` with no value let the greedy group eat the line break and `.*` then
+    swallowed the next key, deleting `status` from the note.
+
+    A missing key is appended rather than skipped. Resume used to leave a
+    frontmatter-less note frontmatter-less forever, so `updated_at` never moved.
     """
+    content = strip_bom(content)
     match = FRONTMATTER_PATTERN.match(content)
     if not match:
         return content
     block = match.group(0)
-    pattern = re.compile(rf"^({re.escape(key)}:\s*).*$", re.MULTILINE)
-    return content[: match.start()] + pattern.sub(
-        lambda m: f"{m.group(1)}{value}", block, count=1
-    ) + content[match.end() :]
+    pattern = re.compile(rf"^({re.escape(key)}:)[ \t]*.*$", re.MULTILINE)
+    if pattern.search(block):
+        new_block = pattern.sub(lambda m: f"{m.group(1)} {value}", block, count=1)
+    else:
+        # Insert before the closing delimiter, not after it, and match the block's
+        # own line ending so a CRLF note does not gain a lone LF.
+        closing = re.search(r"\r?\n---[ \t]*\r?\n\Z", block)
+        newline = "\r\n" if "\r\n" in block else "\n"
+        if closing:
+            new_block = block[: closing.start()] + newline + f"{key}: {value}" + block[closing.start() :]
+        else:
+            new_block = block.rstrip("\r\n") + newline + f"{key}: {value}" + newline
+    return content[: match.start()] + new_block + content[match.end() :]
 
 
 def has_frontmatter_key(content: str, key: str) -> bool:
@@ -63,14 +84,13 @@ def has_frontmatter_key(content: str, key: str) -> bool:
 def parse_frontmatter(content: str) -> dict[str, str]:
     # A leading BOM would otherwise hide the opening delimiter and make resume
     # miss an existing note, silently forking a second one.
-    if content.startswith("\ufeff"):
-        content = content[1:]
-    if not content.startswith("---\n"):
+    content = strip_bom(content)
+    if not re.match(r"\A---[ \t]*\r?\n", content):
         return {}
-    end_index = content.find("\n---\n", 4)
-    if end_index == -1:
+    end_match = re.search(r"\r?\n---[ \t]*\r?\n", content[4:])
+    if end_match is None:
         return {}
-    block = content[4:end_index]
+    block = content[4 : 4 + end_match.start()]
     parsed: dict[str, str] = {}
     for line in block.splitlines():
         match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
@@ -81,7 +101,11 @@ def parse_frontmatter(content: str) -> dict[str, str]:
 
 
 def read_note_metadata(path: Path) -> NoteMetadata:
-    content = path.read_text(encoding="utf-8")
+    # newline="" keeps CRLF notes CRLF, so a resume does not silently rewrite the
+    # whole file's line endings on the first update. Path.read_text only grew a
+    # newline argument in 3.13, so open it directly.
+    with path.open(encoding="utf-8", newline="") as handle:
+        content = handle.read()
     frontmatter = parse_frontmatter(content)
     return NoteMetadata(
         path=path,
@@ -100,7 +124,11 @@ def iter_note_files(base_dir: Path) -> list[Path]:
 def find_exact_title_matches(base_dir: Path, title: str) -> list[NoteMetadata]:
     matches: list[NoteMetadata] = []
     for note_path in iter_note_files(base_dir):
-        metadata = read_note_metadata(note_path)
+        try:
+            metadata = read_note_metadata(note_path)
+        except (OSError, UnicodeDecodeError):
+            # One unreadable note must not block every create in the directory.
+            continue
         if metadata.title == title:
             matches.append(metadata)
     return sorted(matches, key=lambda item: item.path.name)
@@ -144,7 +172,12 @@ def _titles_match(left: str, right: str) -> bool:
                 used.add(right_token)
                 pairs += 1
                 break
-    return pairs >= 2 and pairs >= 0.5 * min(len(left_tokens), len(right_tokens))
+    # The floor of 2 made a one-word title unresumable forever: "Login" vs
+    # "Login bug fix" has one pair and could never reach two.
+    return (
+        pairs >= min(2, len(left_tokens), len(right_tokens))
+        and pairs >= 0.5 * min(len(left_tokens), len(right_tokens))
+    )
 
 
 def find_near_title_matches(base_dir: Path, title: str) -> list[NoteMetadata]:
@@ -155,7 +188,10 @@ def find_near_title_matches(base_dir: Path, title: str) -> list[NoteMetadata]:
     """
     matches: list[NoteMetadata] = []
     for note_path in iter_note_files(base_dir):
-        metadata = read_note_metadata(note_path)
+        try:
+            metadata = read_note_metadata(note_path)
+        except (OSError, UnicodeDecodeError):
+            continue
         candidates = [metadata.title or "", note_path.stem]
         if any(_titles_match(title, candidate) for candidate in candidates):
             matches.append(metadata)

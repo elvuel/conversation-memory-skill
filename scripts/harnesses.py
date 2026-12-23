@@ -3,8 +3,11 @@
 
 Each harness that can load this skill gets one entry describing where the note
 directory lives and, when the harness has no native skill format, which adapter
-file to install. Keeping this in one place means a new harness is a new dict
-entry, not a change to the scripts or the skill body.
+file to install. Only `name` and `base_dir` are read by the scripts; `skill_dir`,
+`adapter` and `notes` are documentation. A new harness is a new dict entry plus
+a row in both `references/harnesses.md` tables, the Persistent Instruction Files
+paragraph, the README badge, README's note-directory block, and a rule adapter if
+the harness has no skill format.
 """
 from __future__ import annotations
 

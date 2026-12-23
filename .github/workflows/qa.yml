@@ -14,7 +14,8 @@ jobs:
         # macos-14, not macos-latest: macos-latest jobs came back cancelled with
         # zero steps run on two consecutive dispatches, an image-level failure.
         os: [ubuntu-24.04, macos-14, windows-latest]
-        python-version: ["3.9", "3.12"]
+        # 3.12 only: the 3.9 leg bought little and cost a runner image per OS.
+        python-version: ["3.12"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

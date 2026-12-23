@@ -211,7 +211,9 @@ def atomic_write(path: Path, content: str) -> None:
     try:
         dfd = os.open(str(path.parent), os.O_RDONLY)
         os.fsync(dfd)
-        dfd.close()
+        # os.open returns an int fd; dfd.close() is an AttributeError on every
+        # platform, it just never fired on Windows because the except swallowed it.
+        os.close(dfd)
     except OSError:
         pass
 

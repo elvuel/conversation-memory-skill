@@ -11,9 +11,10 @@ jobs:
       matrix:
         # ubuntu-24.04, not ubuntu-latest: the 26.04 image ships no CPython 3.9,
         # and setup-python fails the job before a single test runs.
-        # macos-14, not macos-latest: macos-latest jobs came back cancelled with
-        # zero steps run on two consecutive dispatches, an image-level failure.
-        os: [ubuntu-24.04, macos-14, windows-latest]
+        # No macOS leg: three consecutive dispatches cancelled the macOS job 19s
+        # in with zero steps run (macos-latest twice, macos-14 once), so the
+        # runner is unavailable for this repo. Re-add it if that changes.
+        os: [ubuntu-24.04, windows-latest]
         # 3.12 only: the 3.9 leg bought little and cost a runner image per OS.
         python-version: ["3.12"]
     runs-on: ${{ matrix.os }}

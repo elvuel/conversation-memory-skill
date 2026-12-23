@@ -1,0 +1,203 @@
+<title>对话记忆 Skill DRILL QA 报告</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Conversation Memory Skill 仓库 2026-12-23 这一轮 DRILL 式 QA 的中文报告：七席角色扮演（使用者方四席、开发者方三席）发现约 60 条问题，逐条列出已落的脚本与文档调整及其理由，以及未动的部分与回归验证。也可称为本轮 QA 的调整清单。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+  /* 审计卷宗式单栏文档：纸面中性底、蓝灰墨色、单一强调色；严重度用语义色 chip 编码 */
+  :root {
+    --bg: #f6f7f9;
+    --paper: #ffffff;
+    --fg: #1d2430;
+    --muted: #5b6676;
+    --line: #d8dde5;
+    --accent: #2f5d8c;
+    --accent-soft: #e3ecf5;
+    --code-bg: #eef1f5;
+    --crit: #a03030;
+    --crit-bg: #f7e4e4;
+    --major: #8a5a12;
+    --major-bg: #f6ecda;
+    --minor: #3f6a45;
+    --minor-bg: #e4efe5;
+    --nit: #5b6676;
+    --nit-bg: #eceff3;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14181e;
+      --paper: #1b2129;
+      --fg: #e6ebf2;
+      --muted: #9aa6b5;
+      --line: #2e3742;
+      --accent: #7fb0e0;
+      --accent-soft: #22303f;
+      --code-bg: #232b35;
+      --crit: #e08c8c;
+      --crit-bg: #3a2426;
+      --major: #d9b072;
+      --major-bg: #362c1d;
+      --minor: #9cc4a1;
+      --minor-bg: #223026;
+      --nit: #9aa6b5;
+      --nit-bg: #262e38;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14181e;
+    --paper: #1b2129;
+    --fg: #e6ebf2;
+    --muted: #9aa6b5;
+    --line: #2e3742;
+    --accent: #7fb0e0;
+    --accent-soft: #22303f;
+    --code-bg: #232b35;
+    --crit: #e08c8c;
+    --crit-bg: #3a2426;
+    --major: #d9b072;
+    --major-bg: #362c1d;
+    --minor: #9cc4a1;
+    --minor-bg: #223026;
+    --nit: #9aa6b5;
+    --nit-bg: #262e38;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: Inter, "Noto Sans SC", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.75;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 2.5rem 4rem;
+  }
+  .wrap { max-width: 74ch; margin: 0 auto; min-width: 0; }
+  header { border-bottom: 3px double var(--line); padding-bottom: 1.25rem; margin-bottom: 2rem; }
+  .eyebrow {
+    font-family: "Space Grotesk", Inter, sans-serif;
+    font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 .5rem;
+  }
+  h1 {
+    font-family: "Space Grotesk", "Noto Sans SC", sans-serif;
+    font-size: clamp(1.6rem, 4.5vw, 2.3rem); line-height: 1.2;
+    margin: 0 0 .75rem; text-wrap: balance;
+  }
+  .meta { color: var(--muted); font-size: 13px; margin: 0; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  h2 {
+    font-family: "Space Grotesk", "Noto Sans SC", sans-serif;
+    font-size: 1.25rem; margin: 2.5rem 0 1rem; text-wrap: balance;
+    padding-top: .75rem; border-top: 1px solid var(--line);
+  }
+  h3 { font-size: 1rem; margin: 1.5rem 0 .5rem; font-weight: 600; }
+  p { margin: 0 0 .9rem; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.35rem; }
+  li { margin-bottom: .55rem; }
+  li > p { margin-bottom: .4rem; }
+  code, .mono {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: .86em; background: var(--code-bg); border-radius: 3px; padding: .1em .35em;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: .8rem 1rem; overflow-x: auto; font-size: .82rem; line-height: 1.6;
+  }
+  pre code { background: none; padding: 0; }
+  .chip {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    border-radius: 999px; padding: .1em .6em; vertical-align: middle; margin-right: .4rem;
+  }
+  .chip.crit { color: var(--crit); background: var(--crit-bg); }
+  .chip.major { color: var(--major); background: var(--major-bg); }
+  .chip.minor { color: var(--minor); background: var(--minor-bg); }
+  .chip.nit { color: var(--nit); background: var(--nit-bg); }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; margin: 0 0 1rem; }
+  .tscroll { overflow-x: auto; }
+  th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--accent-soft); font-weight: 600; }
+  td .side { color: var(--muted); font-size: .8rem; }
+  .file { color: var(--accent); font-weight: 600; }
+  .why { color: var(--muted); }
+  footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; color: var(--muted); font-size: 13px; }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">DRILL 式 QA · 卷宗</p>
+  <h1>对话记忆 Skill DRILL QA 报告</h1>
+  <p class="meta">
+    <span><b>日期</b> 2026-12-23</span>
+    <span><b>范围</b> 本仓库 10 个文件</span>
+    <span><b>提交状态</b> 未 commit、未 push</span>
+  </p>
+</header>
+
+<h2>一、席位设置</h2>
+<p>两方对垒、共七席，全部只读不改，证据交回后由我统一落实。约 60 条发现；两个 blocker 与"围栏插错位置"由我亲自复现后才动手，其余逐条核对过源码或 argparse。</p>
+<div class="tscroll">
+<table>
+  <tr><th>方</th><th>席位</th><th>关注点</th></tr>
+  <tr><td rowspan="4">使用者</td><td>首次使用者</td><td>5 分钟内能否装好、跑通</td></tr>
+  <tr><td>重度日常用户</td><td>长任务下的复用、膨胀、更新成本</td></tr>
+  <tr><td>隐私与交接用户</td><td>会不会漏密钥；陌生人能否读懂</td></tr>
+  <tr><td>团队采纳者</td><td>六人混 harness 能否标准化</td></tr>
+  <tr><td rowspan="3">开发者</td><td>脚本维护者</td><td>编码、换行、路径、锁、崩溃</td></tr>
+  <tr><td>Skill 指令设计者</td><td>SKILL.md 的指令质量与 token 经济</td></tr>
+  <tr><td>Harness 文档维护者</td><td>六家 harness 的断言是否仍真、文码是否一致</td></tr>
+</table>
+</div>
+
+<h2>二、脚本调整与理由</h2>
+
+<h3>P0 · 会坏数据或必崩</h3>
+<ol>
+  <li><span class="chip crit">blocker</span><b>--path 续写必崩</b> — <span class="file">create_memory_note.py</span> 里 <code>matched_title</code> 只在"无 --path"分支绑定，读它在分支外。带 <code>--path</code> 时文件已写、退出码 1、无 <code>RESUMED</code> 行，半成功。理由：续写是最高频路径，不能崩。已上提绑定。</li>
+  <li><span class="chip crit">blocker</span><b>frontmatter 空值吞行</b> — <span class="file">note_utils.py</span> 的 <code>replace_frontmatter_value</code> 用 <code>\s*</code>，而 <code>\s</code> 含换行；<code>title:</code> 为空时贪婪组吃掉换行、<code>.*</code> 吞掉下一键，<code>status</code> 凭空消失。理由：手改过的笔记第一次续写就丢键。改 <code>[ \t]*</code>。</li>
+  <li><span class="chip major">major</span><b>缺键永不补</b> — 同函数对缺失键静默 no-op，续写无 frontmatter 的笔记时 <code>updated_at</code> 永远不动。理由：笔记会失去时间戳。改为插入到闭合 <code>---</code> 之前，并沿用本文件换行风格（CRLF 笔记不混入孤 LF）。</li>
+  <li><span class="chip crit">blocker</span><b>红action三类最常见形状全漏</b> — <span class="file">redaction.py</span> 只认 <code>key=value</code>：散文式、JSON 引号式、带前缀环境变量名全部原样入库。理由：这三类正是人最常粘贴的形状，漏一个就是活凭证进版本库。</li>
+  <li><span class="chip minor">minor</span><b>订单号误杀</b> — Luhn 闸门只放过约九成失败校验的数，1/10 的订单号被吃掉。理由：注释声称保护订单号，实际没保护。收窄为"带 card/cc/pan 语境，或 16 位且 4/5 开头"。</li>
+</ol>
+<p>三类漏检形状与修法：</p>
+<pre><code>the password is hunter2        # 散文式：无 : 或 =，旧规则全漏
+"password": "hunter2"          # JSON 引号式：引号挡在标签与冒号之间
+GITHUB_TOKEN=ghp_xxxx          # 前缀环境变量名：_ 是 word char，挡掉 \b</code></pre>
+<p>已补标签前缀、引号容忍、散文式规则，另加 bearer/形状 token（<code>ghp_</code>、<code>sk-</code>、<code>xox*</code>、<code>AIza</code>）、连接串、PEM 头。</p>
+
+<h3>P1 · 用着用着就坏</h3>
+<ol>
+  <li><span class="chip major">major</span><b>每条 bullet 多一空行</b> — <code>upsert_section</code> 每次写都留尾空行，下次成为分隔符，15 条 bullet 变 30 行。理由：两周的笔记长度翻倍。改为仅在节尾非列表时插空行。</li>
+  <li><span class="chip minor">minor</span><b>子缩进被压平</b> — <code>build_entries</code> 剥掉前导缩进再补 <code>- </code>，子 bullet 无法追加。理由：嵌套细节是笔记的主要价值。保留缩进。</li>
+  <li><span class="chip major">major</span><b>Snapshot 无法就地重写</b> — 规则说"就地重写"，代码只会追加，于是它积累成一串被取代的摘要。理由：交接者第一就读它。新增 <code>--replace</code>。</li>
+  <li><span class="chip major">major</span><b>围栏代码块被当节尾</b> — lookahead 分不清 fence 与标题，<code>Trace</code> 里的 <code>## </code> 行让 bullet 插进代码块中间。理由：审计型笔记常含代码。改为围栏感知扫描；过程中又抓到两个自造 bug（偏移初值写成 <code>len(content)</code>、跳过 fence 行时未计偏移），均已修。</li>
+  <li><span class="chip major">major</span><b>多 bullet 拒写静默丢弃</b> — 一条敏感、其余干净时整次调用只写干净的，且不告知。理由：用户不知道丢了多少。现在 stderr 报"丢 N 条、写 M 条"；全拒时才抛错。</li>
+  <li><span class="chip major">major</span><b>Windows 锁两病</b> — <code>os.kill(pid,0)</code> 在 win32 抛 <code>OSError</code> 而非 <code>ProcessLookupError</code>，死锁只能等 60s mtime；<code>__exit__</code> 无条件 unlink，会删掉别人刚接管的锁。理由：崩溃写者留下永久锁、并发写者互删锁。加 win32 分支；unlink 前比对 pid。</li>
+  <li><span class="chip major">major</span><b>CRLF 笔记首次更新被翻成 LF</b> — 读用通用换行、写用 <code>newline=""</code>，注释声称的"保持换行"被读 defeat。理由：笔记在 Windows 上创建即 CRLF。读写统一 <code>newline=""</code>（<code>Path.read_text</code> 的 newline 参数 3.13 才有，改用 <code>open</code>）。</li>
+  <li><span class="chip major">major</span><b>一个坏笔记挡住整目录</b> — 两个扫描器不 catch <code>UnicodeDecodeError</code>。理由：单个非 UTF-8 文件让所有 create 崩。补 catch。</li>
+  <li><span class="chip major">major</span><b>NEXT 打印相对路径</b> — <code>scripts/update_memory_note.py</code> 在工作区 cwd 粘贴必失败，违反 README 的"任意目录可用"承诺。理由：这是工具递给你的唯一命令。改绝对路径并内联 section 列表。</li>
+  <li><span class="chip minor">minor</span><b>--status 单独用被 argparse 挡</b> — <code>--section</code> 曾 required。理由：收尾只改状态是合法操作。放开并在 main 校验。</li>
+  <li><span class="chip minor">minor</span><b>标题匹配两头失</b> — 单词标题永远无法续写（<code>pairs&gt;=2</code> 下限）；跨任务误续（"Fix login bug" 与 "Fix deploy bug" 共享动词与 bug）。理由：前者是硬 bug。下限改 <code>min(2, 较短词数)</code>；后者保留为已知权衡，未强行收紧。</li>
+  <li><span class="chip minor">minor</span><b>跨 harness 警告不可行动</b> — 只报名路径不说怎么办。理由：不读 SKILL.md 的 harness 拿到警告无从下手。消息内补"用 --path 续写，或删掉刚建的文件"。</li>
+  <li><span class="chip minor">minor</span><b>slug 取自脱敏后标题</b> — <code>password=abc123</code> 变成文件名 <code>...-password-redacted-password.md</code>。理由：半年后文件名无信息。改用原始标题做 slug。</li>
+</ol>
+
+<h2>三、文档调整与理由</h2>
+<ol>
+  <li><span class="chip major">major</span><b>SKILL.md 50 行 → 31 行</b> — 约 20 行是 memory-schema 的复述。删复述、补四件规则缺失：停止记录、体积上限（~400 行折叠 Effective Steps）、交错任务、别在聊天里复述笔记。修三处真冲突：rule 8"只在 rule 5 事件时写"与 rule 10"收尾必须同步"（收尾不算事件）、rule 8 要求重写 Snapshot 而脚本只能追加、rule 7 的确认环没点名 <code>--allow-redacted-write</code>。委托块给全 flag 并点明 <code>--section</code> 只吃连字符 slug。理由：SKILL.md 是调用时唯一被读的东西，规则冲突时模型按"更具体"取胜，会跳过收尾同步。</li>
+  <li><span class="chip major">major</span><b>README 补安装命令</b> — 此前全仓库没有一条安装命令，只有目的 directory。理由：克隆者无法从 clone 走到"harness 看见 skill"。补 PowerShell 复制命令与六家去向。</li>
+  <li><span class="chip major">major</span><b>README 补 flag 与提交 policy</b> — 6 个 flag 从未文档化（<code>--mode</code> 最甚，它是唯一改笔记结构的）；七个笔记目录默认全被 gitignore，但没人告诉团队"笔记要不要进版本库"。理由：团队无法就这一点定 policy。</li>
+  <li><span class="chip major">major</span><b>harnesses.md 三处自相矛盾/失实</b> — "machine-readable" 但 <code>skill_dir/adapter/notes</code> 无人消费；"没有 harness 自动读 rules 文件"与同页 Continue 段冲突；"一份 bundle 通吃五家"对 WorkBuddy 不成立（只有 home 级安装）。另把两条无来源断言（Cline、dsh 的加载路径）移入 Uncertain。理由：维护者会信这些句子。</li>
+  <li><span class="chip minor">minor</span><b>占位符列表对齐代码</b> — 三处文档写 <code>[REDACTED]</code>，代码从不产出它，且漏了四个真实占位符。理由：文档与实现脱节。</li>
+  <li><span class="chip minor">minor</span><b>continue-rule 去掉空 globs:、补安装位置</b> — 空键解析为 null；且该文件自己不说放哪。理由：Continue 用户打开它时无 destination。</li>
+</ol>
+
+<h2>四、没动的</h2>
+<p><code>mmm/</code> 是未跟踪的草稿目录，不在 .gitignore，非本 skill 内容，未删未改。标题匹配的跨任务误续保留为权衡，未收紧。</p>
+
+<h2>五、验证</h2>
+<p>编译通过。回归覆盖：create/续写/近标题匹配/去重/嵌套缩进/围栏/多拒/CRLF 保持/死锁回收/frontmatter 四边角（空值、缺键、CRLF、BOM）/--status 单独用。全部按预期。</p>
+
+<footer>对话记忆 Skill · DRILL 式 QA · 2026-12-23 · 七席反馈，统一落实，未提交。</footer>
+</div>

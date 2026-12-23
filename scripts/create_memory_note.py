@@ -7,6 +7,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# A title with a char outside the console code page (emoji, CJK-ext) used to
+# raise UnicodeEncodeError on the RESUMED echo after the write had already
+# landed, so a successful note read as a failure.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
 from harnesses import HARNESSES, HARNESS_NAMES, get_harness, resolve_base_dir  # noqa: E402
 from note_utils import (
     AmbiguousNoteMatchError,
@@ -24,6 +34,16 @@ from redaction import SensitiveContentError, require_safe_or_confirmed
 
 
 VALID_MODES = ("repro", "knowledge", "audit")
+
+
+def _reject_posix_path(label: str, value: str | None) -> None:
+    """A WSL-style path on Windows Python silently resolves under the current
+    drive (/mnt/d/x -> D:\\mnt\\d\\x), putting notes in the wrong place."""
+    if value and sys.platform == "win32" and value.replace("\\", "/").startswith("/"):
+        raise SystemExit(
+            f"{label} {value!r} looks like a POSIX path but this is Windows Python. "
+            "Use the drive form, e.g. D:\\projects\\x, or run the script under WSL."
+        )
 
 
 def parse_args() -> argparse.Namespace:
@@ -127,6 +147,10 @@ def main() -> int:
     timestamp = now_iso()
 
     matched_title: str | None = None
+    _reject_posix_path("--path", args.path)
+    _reject_posix_path("--workspace", args.workspace)
+    _reject_posix_path("--base-dir", args.base_dir)
+
     if args.path:
         note_path = Path(args.path).expanduser().resolve()
         note_path.parent.mkdir(parents=True, exist_ok=True)
@@ -137,7 +161,10 @@ def main() -> int:
         if not base_dir.is_absolute():
             base_dir = workspace / base_dir
         base_dir = base_dir.resolve()
-        base_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            base_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise SystemExit(f"Cannot create note directory {base_dir}: {exc}")
         try:
             existing = resolve_existing_note(base_dir, safe_title)
         except AmbiguousNoteMatchError as exc:
@@ -176,22 +203,18 @@ def main() -> int:
     if note_path.exists():
         with note_path.open(encoding="utf-8", newline="") as handle:
             content = handle.read()
-        note_path.write_text(
-            refresh_existing_note(content, timestamp, args.status),
-            encoding="utf-8",
-            newline="",
-        )
+        # open() with newline="", not Path.write_text(newline=): that argument
+        # only exists from 3.10, and the floor here is 3.9.
+        with note_path.open("w", encoding="utf-8", newline="") as handle:
+            handle.write(refresh_existing_note(content, timestamp, args.status))
         if matched_title and matched_title != safe_title:
             print(f"RESUMED {note_path} (matched existing title: {matched_title!r})")
         else:
             print(f"RESUMED {note_path}")
         return 0
 
-    note_path.write_text(
-        render_note(safe_title, modes, args.status, timestamp),
-        encoding="utf-8",
-        newline="",
-    )
+    with note_path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(render_note(safe_title, modes, args.status, timestamp))
     print(f"CREATED {note_path}")
     # Printing the update command with the path baked in removes the need to
     # retype a long absolute path on every append.
@@ -199,9 +222,12 @@ def main() -> int:
     # `scripts/...` failed the moment it was pasted from the workspace cwd, which
     # is where the user actually is.
     updater = Path(__file__).resolve().with_name("update_memory_note.py")
+    # sys.executable, not a bare "python": on macOS/Linux there is often no
+    # `python`, and the printed line is the one command the user pastes.
+    # The placeholder is quoted too, because an unquoted <text> is a redirect.
     print(
-        f"NEXT python \"{updater}\" --path \"{note_path}\" "
-        "--section effective-steps --bullet <text>"
+        f"NEXT \"{sys.executable}\" \"{updater}\" --path \"{note_path}\" "
+        "--section effective-steps --bullet \"<text>\""
     )
     print(
         "SECTIONS "

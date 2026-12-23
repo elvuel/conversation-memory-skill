@@ -25,7 +25,7 @@ Create or resume:
 Append:
 `python <skill-dir>/scripts/update_memory_note.py --path P --section <snapshot|objective|constraints|effective-steps|reproduction-steps|decisions|commands-and-artifacts|validation|risks-and-open-questions|reuse-notes|key-takeaways|trace> --bullet "…" [--text "…"] [--replace] [--status …] [--timestamp-prefix] [--allow-duplicates] [--allow-redacted-write]`
 
-`--section` takes the hyphenated slug, not the heading. The scripts resolve their own imports, so run them by absolute path from any cwd.
+`--section` takes the hyphenated slug, not the heading. The scripts resolve their own imports, so run them by absolute path from any cwd. Python 3.9+; on macOS/Linux the interpreter is `python3`, on Windows `python`. A read-only `scripts/` is fine — the cache write is skipped silently.
 
 If the harness cannot run Python, write the note directly: frontmatter `title` / `status` / `created_at` / `updated_at`, then `Snapshot`, `Objective`, `Effective Steps`, appending the other sections on first use, per `references/memory-schema.md`.
 

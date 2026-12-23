@@ -28,13 +28,22 @@ def now_iso() -> str:
 
 
 def slugify(text: str) -> str:
+    # Keep non-ASCII word characters. Stripping to [a-z0-9] collapsed every CJK
+    # title to the "memory-note" fallback, so two Chinese titles on the same day
+    # collided into -2.
     slug = text.strip().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", slug)
+    slug = re.sub(r"[^\w]+", "-", slug, flags=re.UNICODE)
+    slug = slug.replace("_", "-")
     slug = re.sub(r"-{2,}", "-", slug).strip("-")
     return slug or "memory-note"
 
 
-FRONTMATTER_PATTERN = re.compile(r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*\r?\n", re.DOTALL)
+# The second alternative accepts a frontmatter block with no trailing newline;
+# without it such a note was invisible to resume and forked a second file.
+FRONTMATTER_PATTERN = re.compile(
+    r"\A---[ \t]*\r?\n.*?\r?\n---[ \t]*\r?\n|\A---[ \t]*\r?\n.*?\r?\n---[ \t]*\r?\Z",
+    re.DOTALL,
+)
 
 
 def strip_bom(content: str) -> str:
@@ -59,7 +68,12 @@ def replace_frontmatter_value(content: str, key: str, value: str) -> str:
     if not match:
         return content
     block = match.group(0)
-    pattern = re.compile(rf"^({re.escape(key)}:)[ \t]*.*$", re.MULTILINE)
+    # `[^\r\n]*`, not `.*`: `.` matches \r, so on a CRLF block the match swallowed
+    # the CR and the rewrite left a lone LF where the line ended.
+    # No `$` and no `\r?`: on a CRLF block `$` does not fire before \r, and a
+    # consumed \r was dropped by the replacement, leaving a lone LF. Matching up
+    # to but not including the line break keeps the file's own ending.
+    pattern = re.compile(rf"^({re.escape(key)}:)[ \t]*[^\r\n]*", re.MULTILINE)
     if pattern.search(block):
         new_block = pattern.sub(lambda m: f"{m.group(1)} {value}", block, count=1)
     else:
@@ -87,7 +101,7 @@ def parse_frontmatter(content: str) -> dict[str, str]:
     content = strip_bom(content)
     if not re.match(r"\A---[ \t]*\r?\n", content):
         return {}
-    end_match = re.search(r"\r?\n---[ \t]*\r?\n", content[4:])
+    end_match = re.search(r"\r?\n---[ \t]*\r?\n|\r?\n---[ \t]*\r?\Z", content[4:])
     if end_match is None:
         return {}
     block = content[4 : 4 + end_match.start()]
@@ -145,7 +159,10 @@ def format_note_candidates(candidates: list[NoteMetadata]) -> str:
 
 
 def _title_tokens(text: str) -> list[str]:
-    return [token for token in re.split(r"[^a-z0-9]+", text.lower()) if len(token) >= 3]
+    # Split on non-word chars, not [^a-z0-9]: a CJK title produced zero tokens,
+    # so near-title resume never fired for Chinese notes and every rephrasing
+    # forked a new file. Two chars is the floor for a CJK word.
+    return [token for token in re.split(r"[^\w]+", text.lower(), flags=re.UNICODE) if len(token) >= 2]
 
 
 def _titles_match(left: str, right: str) -> bool:

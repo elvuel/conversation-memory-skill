@@ -1,0 +1,141 @@
+<title>跨平台 DRILL QA 报告</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Conversation Memory Skill 仓库跨平台兼容性 DRILL QA 的中文报告：七席角色扮演（Windows、macOS/Linux、WSL、受限环境、代码审查、打包、平台文档）的发现、已落调整、新增的手动触发 GitHub Action 与测试，以及未动的部分。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+  /* 审计卷宗式单栏：与上一轮同系，严重度用语义 chip */
+  :root {
+    --bg: #f6f7f9; --paper: #ffffff; --fg: #1d2430; --muted: #5b6676;
+    --line: #d8dde5; --accent: #2f5d8c; --accent-soft: #e3ecf5; --code-bg: #eef1f5;
+    --crit: #a03030; --crit-bg: #f7e4e4; --major: #8a5a12; --major-bg: #f6ecda;
+    --minor: #3f6a45; --minor-bg: #e4efe5; --nit: #5b6676; --nit-bg: #eceff3;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14181e; --paper: #1b2129; --fg: #e6ebf2; --muted: #9aa6b5;
+      --line: #2e3742; --accent: #7fb0e0; --accent-soft: #22303f; --code-bg: #232b35;
+      --crit: #e08c8c; --crit-bg: #3a2426; --major: #d9b072; --major-bg: #362c1d;
+      --minor: #9cc4a1; --minor-bg: #223026; --nit: #9aa6b5; --nit-bg: #262e38;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14181e; --paper: #1b2129; --fg: #e6ebf2; --muted: #9aa6b5;
+    --line: #2e3742; --accent: #7fb0e0; --accent-soft: #22303f; --code-bg: #232b35;
+    --crit: #e08c8c; --crit-bg: #3a2426; --major: #d9b072; --major-bg: #362c1d;
+    --minor: #9cc4a1; --minor-bg: #223026; --nit: #9aa6b5; --nit-bg: #262e38;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: Inter, "Noto Sans SC", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.75;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 2.5rem 4rem;
+  }
+  .wrap { max-width: 74ch; margin: 0 auto; min-width: 0; }
+  header { border-bottom: 3px double var(--line); padding-bottom: 1.25rem; margin-bottom: 2rem; }
+  .eyebrow { font-family: "Space Grotesk", Inter, sans-serif; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 .5rem; }
+  h1 { font-family: "Space Grotesk", "Noto Sans SC", sans-serif; font-size: clamp(1.6rem, 4.5vw, 2.3rem); line-height: 1.2; margin: 0 0 .75rem; text-wrap: balance; }
+  .meta { color: var(--muted); font-size: 13px; margin: 0; display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  h2 { font-family: "Space Grotesk", "Noto Sans SC", sans-serif; font-size: 1.25rem; margin: 2.5rem 0 1rem; text-wrap: balance; padding-top: .75rem; border-top: 1px solid var(--line); }
+  h3 { font-size: 1rem; margin: 1.5rem 0 .5rem; font-weight: 600; }
+  p { margin: 0 0 .9rem; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.35rem; }
+  li { margin-bottom: .55rem; }
+  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .86em; background: var(--code-bg); border-radius: 3px; padding: .1em .35em; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; overflow-x: auto; font-size: .82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; }
+  .chip { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: .1em .6em; vertical-align: middle; margin-right: .4rem; }
+  .chip.crit { color: var(--crit); background: var(--crit-bg); }
+  .chip.major { color: var(--major); background: var(--major-bg); }
+  .chip.minor { color: var(--minor); background: var(--minor-bg); }
+  .chip.nit { color: var(--nit); background: var(--nit-bg); }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; margin: 0 0 1rem; }
+  .tscroll { overflow-x: auto; }
+  th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--accent-soft); font-weight: 600; }
+  .file { color: var(--accent); font-weight: 600; }
+  footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; color: var(--muted); font-size: 13px; }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">DRILL 式 QA · 跨平台卷宗</p>
+  <h1>跨平台 DRILL QA 报告</h1>
+  <p class="meta">
+    <span><b>日期</b> 2026-12-23</span>
+    <span><b>主题</b> 跨平台兼容性</span>
+    <span><b>提交状态</b> 未 commit、未 push</span>
+  </p>
+</header>
+
+<h2>一、席位设置</h2>
+<div class="tscroll">
+<table>
+  <tr><th>方</th><th>席位</th><th>关注点</th></tr>
+  <tr><td rowspan="4">使用者</td><td>Windows 原生</td><td>CP936 控制台、中文标题、PowerShell 粘贴、长路径、大小写不敏感</td></tr>
+  <tr><td>macOS / Linux</td><td>python3、执行位、symlink bundle、POSIX 引号与换行</td></tr>
+  <tr><td>WSL / 跨挂载</td><td>drvfs/9p、CRLF 混写、跨 OS PID、/mnt 路径</td></tr>
+  <tr><td>受限 / 旧环境</td><td>Python 3.9 floor、只读 bundle、UNC、ascii stdout、时钟偏移</td></tr>
+  <tr><td rowspan="3">开发者</td><td>跨平台代码审查</td><td>路径、编码、换行、锁、原子写的逐行审计</td></tr>
+  <tr><td>打包与分发</td><td>执行位、shebang、floor、LICENSE/VERSION、安装命令</td></tr>
+  <tr><td>平台矩阵文档</td><td>文档里的 OS/解释器/ shell 假设是否标出</td></tr>
+</table>
+</div>
+<p>本机 win32 + Python 3.12；POSIX 专属结论由读码静态判定并标注。五席在上个会话结束时被停掉，已恢复续跑。</p>
+
+<h2>二、已落调整</h2>
+
+<h3>Windows 与中文</h3>
+<ol>
+  <li><span class="chip major">major</span><b>中文标题 slug 兜底</b> — <code>slugify</code> 剥到 <code>[a-z0-9]</code>，纯中文标题全变 <code>memory-note</code>，同天三个中文任务不可分辨。改为保留非 ASCII 词字符。</li>
+  <li><span class="chip major">major</span><b>中文标题无法近匹配续写</b> — <code>_title_tokens</code> 按 <code>[^a-z0-9]</code> 切，中文得零 token，续写永远不触发。改按非词字符切、两字下限。</li>
+  <li><span class="chip crit">blocker</span><b>CP936 控制台吞路径</b> — 标题含 emoji/变音符时 <code>RESUMED</code>/<code>CREATED</code> 回显抛 UnicodeEncodeError，写已成功却报失败。两个入口统一 <code>reconfigure(encoding="utf-8", errors="replace")</code>。</li>
+  <li><span class="chip major">major</span><b>NEXT 行不可粘贴</b> — <code>&lt;text&gt;</code> 未加引号，PowerShell 视为保留运算符、bash 视为重定向。占位符加引号；解释器改 <code>sys.executable</code>，不再写死 <code>python</code>。</li>
+</ol>
+
+<h3>换行与编码</h3>
+<ol>
+  <li><span class="chip major">major</span><b>追加混写 CRLF/LF</b> — <code>upsert_section</code> 用裸 <code>"\n"</code> 拼接，CRLF 笔记每次追加都混入 LF。改为探测文件主导换行并用其拼接（含 <code>--replace</code> 与新节）。</li>
+  <li><span class="chip major">major</span><b>CRLF frontmatter 重复追加</b> — 替换分支的 <code>$</code> 不在 <code>\r</code> 前触发，模式不匹配即走插入分支，每次写多一个键。模式改为吃到行尾前、不消费 <code>\r</code>。</li>
+  <li><span class="chip minor">minor</span><b>无尾换行的 frontmatter 不可见</b> — <code>FRONTMATTER_PATTERN</code> 要求闭合 <code>---</code> 后有换行；补 <code>\Z</code> 分支，<code>parse_frontmatter</code> 同步。</li>
+</ol>
+
+<h3>路径、锁与原子写</h3>
+<ol>
+  <li><span class="chip major">major</span><b>/mnt 路径静默错位</b> — Windows Python 把 <code>/mnt/d/x</code> 解析成 <code>D:\mnt\d\x</code>。抽 <code>_reject_posix_path</code>，对 <code>--path/--workspace/--base-dir</code> 三处守卫。</li>
+  <li><span class="chip minor">minor</span><b>os.replace 被占用无消息</b> — win32 对打开中的文件 rename 抛 WinError 5。转为一行 SystemExit 提示关闭后重跑。</li>
+  <li><span class="chip minor">minor</span><b>锁的跨机与跨钟假设</b> — 超时预算与 fs 延迟无关、<code>os.kill</code> 跨机无意义、远端时钟快于本地时活锁被回收。超时与 stale 改 20s/15s，负 age 视为非陈旧。</li>
+  <li><span class="chip minor">minor</span><b>原子写三处</b> — mkstemp 的 0600 被 replace 带到笔记上（POSIX 共享目录变仅属主可读）；目录 fsync 缺失；失败分支 <code>handle.close()</code> 可能再抛而漏临时文件。分别补 chmod、目录 fsync、close 兜底。</li>
+  <li><span class="chip minor">minor</span><b>status 扫描范围</b> — <code>status_changed</code> 扫全文，围栏里的 <code>status: complete</code> 会压掉更新。改扫 frontmatter 块。</li>
+</ol>
+
+<h3>floor 与打包</h3>
+<ol>
+  <li><span class="chip major">major</span><b>真实 floor 是 3.10</b> — <code>Path.write_text(newline=)</code> 是 3.10 才有。两处改 <code>open(..., newline="")</code>，floor 回到 3.9，并在 README/SKILL 写明。</li>
+  <li><span class="chip major">major</span><b>执行位未进索引</b> — 五个脚本 shebang 是 <code>python3</code> 但模式 644，POSIX 直接执行必 Permission denied。<code>git update-index --chmod=+x</code> 已落。</li>
+  <li><span class="chip minor">minor</span><b>无 .gitattributes</b> — 补 <code>* text=auto</code> 与 py/sh/md/yml 的 <code>eol=lf</code>，防 autocrlf 把 shebang 写成 <code>python3\r</code>。</li>
+</ol>
+
+<h3>文档</h3>
+<ol>
+  <li><span class="chip major">major</span><b>Platforms 段</b> — README 新增：OS 矩阵、Python 3.9+、解释器名、shell、路径形态、只读 bundle、CI。此前九处裸 <code>python</code> 与六个误标 powershell 的围栏让 POSIX 用户第一步就死。</li>
+  <li><span class="chip major">major</span><b>POSIX 安装块</b> — README §0 补 macOS/Linux 的 <code>mkdir -p</code> + <code>cp -R</code> 与 WSL 的 $HOME 提示。</li>
+  <li><span class="chip minor">minor</span><b>Continue 规则给脚本路径</b> — continue-rule 补上 bundle 在 workspace 时的 scripts 路径与解释器名。</li>
+</ol>
+
+<h2>三、新增 CI</h2>
+<p><code>.github/workflows/qa.yml</code>：仅 <code>workflow_dispatch</code> 手动触发，矩阵 ubuntu / macos / windows × Python 3.9 / 3.12，跑 py_compile、<code>tests/test_smoke.py</code>（14 例）与一次 create+update 端到端。本地全绿。</p>
+
+<h2>四、没动的</h2>
+<p>LICENSE 与 VERSION 未加（打包席建议，属产品决策）；<code>__pycache__</code> 运行时仍会写（只读安装下静默跳过，无害）；SIGKILL 漏临时文件未加回收器；标题跨任务误续仍为权衡。</p>
+
+<h2>五、验证</h2>
+<p>14 例 smoke 全绿；py_compile 通过；执行位已入索引；Action 为手动触发，未在 push 时跑。</p>
+
+<footer>对话记忆 Skill · 跨平台 DRILL QA · 2026-12-23 · 七席反馈，统一落实，未提交。</footer>
+</div>

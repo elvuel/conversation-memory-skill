@@ -31,9 +31,11 @@ Rules:
 7. Prefer append-first updates. Do not rewrite older content unless correcting a
    clear error.
 
-Continue has a `run_terminal_command` tool, so the scripts in this skill's
-`scripts/` folder can be run when they are reachable from this workspace.
-When they are not, write and edit the note file directly with the file tools,
+Continue has a `run_terminal_command` tool. The scripts live in this skill's
+`scripts/` folder; if the bundle was copied into the workspace they are at
+`<workspace>/.claude/skills/conversation-memory/scripts/`, run with `python3`
+on macOS/Linux or `python` on Windows. When they are not reachable, write and
+edit the note file directly with the file tools,
 following the nine-section structure: Snapshot, Objective, Constraints,
 Effective Steps, Decisions, Commands And Artifacts, Validation, Risks And Open
 Questions, Reuse Notes.

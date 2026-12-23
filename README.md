@@ -34,6 +34,18 @@ Copy-Item -Recurse . .claude/skills/conversation-memory
 Copy-Item -Recurse . "$HOME/.claude/skills/conversation-memory"
 ```
 
+macOS / Linux, per project:
+
+```bash
+mkdir -p .claude/skills/conversation-memory
+cp -R SKILL.md agents references scripts README.md .claude/skills/conversation-memory/
+# global
+mkdir -p "$HOME/.claude/skills/conversation-memory"
+cp -R SKILL.md agents references scripts README.md "$HOME/.claude/skills/conversation-memory/"
+```
+
+Under WSL, `$HOME` is the Linux home, not `%USERPROFILE%`; a global install run inside WSL is invisible to Windows Claude Code. Run it from Windows, or install into `/mnt/c/...`.
+
 Other harnesses: Codex `.agents/skills/conversation-memory/`, Cline `.cline/skills/conversation-memory/`, dsh `.dsh/skills/conversation-memory/`, WorkBuddy `~/.workbuddy/skills/conversation-memory/` (home only, no per-repo option). Continue has no skill format: copy `references/continue-rule.md` to `.continue/rules/conversation-memory.md`. Full table in `references/harnesses.md`.
 
 ### 1. Ask the agent normally
@@ -97,11 +109,20 @@ The note does **not** keep raw secrets, passwords, tokens, card numbers, or othe
 - `scripts/create_memory_note.py` - creates or resumes a memory note
 - `scripts/update_memory_note.py` - appends durable updates to the appropriate section
 
+## Platforms
+
+- **OS:** Windows, macOS, Linux, and WSL. Nothing in `scripts/` is OS-specific; paths are built with `pathlib`, and notes keep whatever line endings they already had (a CRLF note stays CRLF).
+- **Python:** 3.9 or newer. On macOS and Linux the command is usually `python3`; on Windows it is `python`, or `py` if the `python` alias is not on PATH. The `NEXT` line printed by `create_memory_note.py` uses the interpreter that ran it, so it is correct on every platform.
+- **Shell:** command blocks are plain commands. The install block above is PowerShell; the POSIX equivalent follows it.
+- **Paths:** examples use `D:\projects\some-repo`. Under WSL use `/mnt/d/projects/some-repo`; passing a POSIX path to Windows Python is rejected with a message rather than silently resolved under the current drive.
+- **Read-only bundle:** the scripts import from their own directory, so they run from any cwd; a read-only `scripts/` simply skips writing `__pycache__`.
+- **CI:** `.github/workflows/qa.yml` runs the suite on Ubuntu, macOS and Windows under Python 3.9 and 3.12. It is manual (`workflow_dispatch`), not per-push.
+
 ## Usage
 
 Create or resume a note for the same task:
 
-```powershell
+```sh
 python scripts/create_memory_note.py --title "Issue Reproduction" --workspace D:\projects\some-repo --harness claude
 ```
 
@@ -117,31 +138,31 @@ Every default note directory is git-ignored, so notes stay local unless you say 
 
 If sensitive content is detected and you want to save the redacted version explicitly:
 
-```powershell
+```sh
 python scripts/create_memory_note.py --title "password=abc123" --workspace D:\projects\some-repo --allow-redacted-write
 ```
 
 Append an update:
 
-```powershell
+```sh
 python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section effective-steps --bullet "Reproduced the failure locally."
 ```
 
 Append a timestamped update only when timing matters:
 
-```powershell
+```sh
 python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section validation --bullet "Regression test passed after the fix." --timestamp-prefix
 ```
 
 If sensitive content is detected in an update and you want to save the redacted version explicitly:
 
-```powershell
+```sh
 python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section effective-steps --bullet "token=xyz and card=4111 1111 1111 1111 were observed" --allow-redacted-write
 ```
 
 ## Validation
 
-```powershell
+```sh
 python -m py_compile scripts/harnesses.py scripts/note_utils.py scripts/redaction.py scripts/create_memory_note.py scripts/update_memory_note.py
 ```
 

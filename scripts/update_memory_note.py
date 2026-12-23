@@ -11,7 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from note_utils import STATUS_VALUES, now_iso, replace_frontmatter_value
+# See create_memory_note.py: never let a console code page turn a landed write
+# into a reported failure.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+from note_utils import STATUS_VALUES, now_iso, parse_frontmatter, replace_frontmatter_value
 from redaction import SensitiveContentError, require_safe_or_confirmed
 
 
@@ -35,9 +44,9 @@ class FileLock:
     def __init__(
         self,
         target: Path,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 20.0,
         poll_seconds: float = 0.1,
-        stale_after_seconds: float = 60.0,
+        stale_after_seconds: float = 15.0,
     ):
         self.lock_path = target.with_suffix(target.suffix + ".lock")
         self.timeout_seconds = timeout_seconds
@@ -51,6 +60,10 @@ class FileLock:
         try:
             age = time.time() - self.lock_path.stat().st_mtime
         except OSError:
+            return False
+        # A remote clock ahead of ours makes age negative; that is not evidence
+        # of staleness, and on a shared drive a live lock could be reclaimed.
+        if age < -self.stale_after_seconds:
             return False
         if age > self.stale_after_seconds:
             return True
@@ -91,7 +104,7 @@ class FileLock:
                     except OSError:
                         pass
                 if time.time() >= deadline:
-                    raise TimeoutError(
+                    raise SystemExit(
                         f"Timed out waiting for lock: {self.lock_path}. "
                         "If no other update is running, delete the lock file and retry."
                     )
@@ -167,12 +180,35 @@ def atomic_write(path: Path, content: str) -> None:
         handle.flush()
         os.fsync(handle.fileno())
         handle.close()
-        os.replace(temp_name, path)
+        try:
+            os.replace(temp_name, path)
+        except PermissionError:
+            # win32 refuses a rename over a file another process holds; POSIX
+            # overwrites unconditionally, so this is a Windows-only message.
+            raise SystemExit(
+                f"Cannot replace {path}: it is open in another program. Close it and rerun."
+            )
     except BaseException:
-        handle.close()
+        try:
+            handle.close()
+        except OSError:
+            pass
         if os.path.exists(temp_name):
             os.unlink(temp_name)
         raise
+    # mkstemp creates the temp at 0600 and os.replace carries that mode over, so
+    # on a shared POSIX dir every note became owner-only. Restore the default.
+    if sys.platform != "win32":
+        try:
+            os.chmod(path, 0o644 & ~0o022)
+        except OSError:
+            pass
+    try:
+        dfd = os.open(str(path.parent), os.O_RDONLY)
+        os.fsync(dfd)
+        dfd.close()
+    except OSError:
+        pass
 
 
 def update_frontmatter(content: str, timestamp: str, status: str | None) -> str:
@@ -277,6 +313,10 @@ def upsert_section(
     current state and was meant to be rewritten in place, but no code path could
     do it, so it accumulated as a log of superseded summaries.
     """
+    # New lines adopt the file's dominant ending. Joining with a bare "\n" made
+    # every append to a CRLF note mix endings, so git and Windows editors saw
+    # half the file as changed.
+    eol = "\r\n" if content.count("\r\n") * 2 > content.count("\n") else "\n"
     heading = re.compile(
         rf"^##[ \t]+{re.escape(title)}[ \t]*\r?$", re.IGNORECASE | re.MULTILINE
     )
@@ -292,7 +332,7 @@ def upsert_section(
         body_end = _fence_aware_end(content, body_start)
         body = content[body_start:body_end]
         if replace:
-            return content[:body_start] + "\n".join(entries) + "\n\n" + content[body_end:]
+            return content[:body_start] + eol.join(entries) + eol * 2 + content[body_end:]
         existing = {line.rstrip() for line in body.splitlines()}
         existing.add(body.strip())
         additions = [
@@ -302,19 +342,19 @@ def upsert_section(
         ]
         if not additions:
             return content
-        stripped = body.rstrip("\n")
+        stripped = body.rstrip("\r\n")
         if not stripped:
-            sep = "\n"
+            sep = eol
         else:
             last = stripped.splitlines()[-1].lstrip()
             # Continuing a list needs one newline, not none: the old gap of ""
             # glued every appended bullet onto the previous one.
-            sep = "\n" if last.startswith(("-", "*", "+", ">")) else "\n\n"
-        new_body = stripped + sep + "\n".join(additions) + "\n\n"
+            sep = eol if last.startswith(("-", "*", "+", ">")) else eol * 2
+        new_body = stripped + sep + eol.join(additions) + eol * 2
         return content[:body_start] + new_body + content[body_end:]
 
-    append_block = f"## {title}\n\n" + "\n".join(entries) + "\n"
-    return content.rstrip() + "\n\n" + append_block + "\n"
+    append_block = f"## {title}{eol}{eol}" + eol.join(entries) + eol
+    return content.rstrip("\r\n") + eol * 2 + append_block + eol
 
 
 def main() -> int:
@@ -347,8 +387,10 @@ def main() -> int:
                 args.allow_duplicates,
                 args.replace,
             )
+        # Scan the frontmatter block, not the whole file: a `status: complete`
+        # line inside a fenced block used to suppress the update.
         status_changed = bool(
-            args.status and not re.search(rf"^status:\s*{re.escape(args.status)}\s*$", content, flags=re.MULTILINE)
+            args.status and parse_frontmatter(content).get("status") != args.status
         )
         if not status_changed and updated == content:
             print(f"UNCHANGED {note_path}")

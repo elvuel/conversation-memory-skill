@@ -17,7 +17,13 @@ for _stream in (sys.stdout, sys.stderr):
         except (OSError, ValueError):
             pass
 
-from harnesses import HARNESSES, HARNESS_NAMES, get_harness, resolve_base_dir  # noqa: E402
+from harnesses import (  # noqa: E402
+    HARNESSES,
+    HARNESS_NAMES,
+    detect_harness,
+    get_harness,
+    resolve_base_dir,
+)
 from note_utils import (
     AmbiguousNoteMatchError,
     STATUS_VALUES,
@@ -26,11 +32,12 @@ from note_utils import (
     format_note_candidates,
     next_unique_note_path,
     now_iso,
+    parse_frontmatter,
     replace_frontmatter_value,
     resolve_existing_note,
     slugify,
 )
-from redaction import SensitiveContentError, require_safe_or_confirmed
+from redaction import contains_sensitive_text, redact_sensitive_text
 
 
 VALID_MODES = ("repro", "knowledge", "audit")
@@ -50,7 +57,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Create or resume a conversation memory note with a consistent template.",
     )
-    parser.add_argument("--title", required=True, help="Human-readable note title")
+    parser.add_argument("--title", help="Human-readable note title")
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List notes in the resolved directory (name, status, updated_at, lines, title) and exit",
+    )
     parser.add_argument(
         "--mode",
         action="append",
@@ -83,7 +95,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--allow-redacted-write",
         action="store_true",
-        help="Allow saving the redacted form when sensitive content is detected.",
+        help="Deprecated: redaction is automatic; the flag is accepted and ignored.",
     )
     return parser.parse_args()
 
@@ -129,21 +141,62 @@ def refresh_existing_note(content: str, timestamp: str, status: str) -> str:
     return updated
 
 
+def _base_dir_for(args: argparse.Namespace) -> tuple[Path, object]:
+    workspace = Path(args.workspace).expanduser().resolve()
+    # An explicit --harness wins; otherwise detect silently and fall back to the
+    # neutral directory when nothing matches.
+    harness = get_harness(args.harness or detect_harness())
+    base_dir = Path(resolve_base_dir(harness, args.base_dir)).expanduser()
+    if not base_dir.is_absolute():
+        base_dir = workspace / base_dir
+    return base_dir.resolve(), harness
+
+
+def _list_notes(base_dir: Path) -> int:
+    notes = sorted(base_dir.glob("*.md"))
+    if not notes:
+        print(f"NO NOTES in {base_dir}")
+        return 0
+    for path in notes:
+        try:
+            with path.open(encoding="utf-8", newline="") as handle:
+                content = handle.read()
+        except OSError as exc:
+            print(f"{path.name}\t<unreadable: {exc}>")
+            continue
+        meta = parse_frontmatter(content)
+        print(
+            f"{path.name}\t{meta.get('status', '?')}\t{meta.get('updated_at', '?')}\t"
+            f"{content.count(chr(10)) + 1}\t{meta.get('title', path.stem)}"
+        )
+    return 0
+
+
 def main() -> int:
     args = parse_args()
     modes = args.mode or None
-    try:
-        safe_title = require_safe_or_confirmed(
-            args.title,
-            allow_redacted_write=args.allow_redacted_write,
-            field_name="title",
-        )
-    except SensitiveContentError as exc:
-        raise SystemExit(str(exc))
 
-    # Slug from the raw title. Slugifying the redacted title turned a secret into
-    # a filename: "password=abc123" became 2026-12-23-password-redacted-password.md.
-    slug = args.slug or slugify(args.title)
+    if args.list:
+        base = (
+            Path(args.path).expanduser().resolve().parent
+            if args.path
+            else _base_dir_for(args)[0]
+        )
+        return _list_notes(base)
+
+    if not args.title:
+        raise SystemExit("--title is required unless --list is given.")
+
+    # Auto-Redact: the secret never reaches the file, and the user gets one line
+    # saying it happened. Refuse-then-confirm made a paste of a config file fail
+    # the whole write for one value.
+    safe_title = redact_sensitive_text(args.title)
+    if contains_sensitive_text(args.title):
+        print("REDACTED sensitive value(s) replaced with placeholders in the title.")
+
+    # Slug from the redacted title: the filename is part of the note directory, so
+    # a raw secret in the title must not survive into it.
+    slug = args.slug or slugify(safe_title)
     timestamp = now_iso()
 
     matched_title: str | None = None
@@ -156,11 +209,7 @@ def main() -> int:
         note_path.parent.mkdir(parents=True, exist_ok=True)
     else:
         workspace = Path(args.workspace).expanduser().resolve()
-        harness = get_harness(args.harness)
-        base_dir = Path(resolve_base_dir(harness, args.base_dir)).expanduser()
-        if not base_dir.is_absolute():
-            base_dir = workspace / base_dir
-        base_dir = base_dir.resolve()
+        base_dir, harness = _base_dir_for(args)
         try:
             base_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:

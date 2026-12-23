@@ -21,7 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
             pass
 
 from note_utils import STATUS_VALUES, now_iso, parse_frontmatter, replace_frontmatter_value
-from redaction import SensitiveContentError, require_safe_or_confirmed
+from redaction import SensitiveContentError, contains_sensitive_text, redact_sensitive_text
 
 
 SECTION_TITLES = {
@@ -163,7 +163,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--allow-redacted-write",
         action="store_true",
-        help="Allow saving the redacted form when sensitive content is detected.",
+        help="Deprecated: redaction is automatic; the flag is accepted and ignored.",
+    )
+    parser.add_argument(
+        "--always",
+        action="store_true",
+        help="Set frontmatter always: true, entering Always-Mode for this note.",
     )
     return parser.parse_args()
 
@@ -211,19 +216,25 @@ def atomic_write(path: Path, content: str) -> None:
         pass
 
 
-def update_frontmatter(content: str, timestamp: str, status: str | None) -> str:
+def update_frontmatter(
+    content: str, timestamp: str, status: str | None, always: bool = False
+) -> str:
     updated = replace_frontmatter_value(content, "updated_at", timestamp)
     # No presence guard: replace_frontmatter_value now inserts a missing key, and
     # the old search skipped it, so --status never landed on a hand-edited note.
     if status:
         updated = replace_frontmatter_value(updated, "status", status)
+    # Always-Mode lives on the note, not in a side file: it survives a harness
+    # switch and cannot drift from the note it describes.
+    if always:
+        updated = replace_frontmatter_value(updated, "always", "true")
     return updated
 
 
 def build_entries(args: argparse.Namespace, timestamp: str) -> list[str]:
     entries: list[str] = []
     prefix = f"[{timestamp}] " if args.timestamp_prefix else ""
-    refused = 0
+    redacted = 0
     for bullet in args.bullet:
         # Accept an already-dashed bullet so "- Outputs:" does not become "- - Outputs:".
         # The leading indent is kept: stripping it flattened every sub-bullet to
@@ -231,43 +242,24 @@ def build_entries(args: argparse.Namespace, timestamp: str) -> list[str]:
         indent = re.match(r"^[ \t]+", bullet)
         indent = indent.group(0) if indent else ""
         bare_bullet = re.sub(r"^\s*[-*]\s+", "", bullet)
-        try:
-            safe_bullet = require_safe_or_confirmed(
-                bare_bullet,
-                allow_redacted_write=args.allow_redacted_write,
-                field_name="bullet",
-            )
-        except SensitiveContentError:
-            refused += 1
-            continue
+        # Auto-Redact: a secret in a bullet never blocks the write; it becomes a
+        # placeholder and the count is reported in one line.
+        safe_bullet = redact_sensitive_text(bare_bullet)
+        if contains_sensitive_text(bare_bullet):
+            redacted += 1
         entries.append(f"{indent}- {prefix}{safe_bullet}".rstrip())
     if args.text:
-        try:
-            block = require_safe_or_confirmed(
-                args.text.rstrip(),
-                allow_redacted_write=args.allow_redacted_write,
-                field_name="text",
-            )
-        except SensitiveContentError:
-            refused += 1
-            block = None
-        if block is not None:
-            if prefix:
-                block = prefix + block
-            entries.append(block)
-    if refused and entries:
+        block = args.text.rstrip()
+        if contains_sensitive_text(block):
+            redacted += 1
+        block = redact_sensitive_text(block)
+        if prefix:
+            block = prefix + block
+        entries.append(block)
+    if redacted:
         print(
-            f"WARNING {refused} item(s) in this call held sensitive content and were "
-            f"dropped; {len(entries)} were written.",
+            f"REDACTED {redacted} item(s) held sensitive content; placeholders were written.",
             file=sys.stderr,
-        )
-    if refused and not entries:
-        # Refusing one bullet used to discard the clean ones silently, and the
-        # user was never told how much of the call was lost.
-        raise SensitiveContentError(
-            f"Sensitive content detected; refusing raw write. {refused} item(s) in "
-            "this call were not written. Rerun with --allow-redacted-write to save "
-            "the redacted form."
         )
     return entries
 
@@ -395,7 +387,7 @@ def main() -> int:
         if not status_changed and updated == content:
             print(f"UNCHANGED {note_path}")
             return 0
-        updated = update_frontmatter(updated, timestamp, args.status)
+        updated = update_frontmatter(updated, timestamp, args.status, args.always)
         atomic_write(note_path, updated)
 
     print(f"UPDATED {note_path}")

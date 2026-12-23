@@ -23,30 +23,55 @@ Use this skill when you want your agent to keep a durable task note automaticall
 
 ### 0. Install the bundle
 
-The repo is the bundle. Copy it into the harness's skill directory:
+**Fastest: let the harness do it.** Paste one line into your agent:
+
+> Install the skill from `github.com/elvuel/conversation-memory-skill` into this project's skill directory for you (Claude Code: `.claude/skills/conversation-memory/`; other harnesses: see the table below), copy `SKILL.md`, `references/`, `scripts/` and `GLOSSARY.md`, then tell me the path you wrote to.
+
+The agent resolves the destination, copies the bundle, and reports the path. The commands below are the manual fallback for when you would rather not delegate.
+
+The repo is the bundle. Copy it into the harness's skill directory.
+
+**Windows (PowerShell)** — Claude Code:
 
 ```powershell
-# Claude Code, per project
-New-Item -ItemType Directory -Force .claude/skills | Out-Null
-Copy-Item -Recurse . .claude/skills/conversation-memory
+# per project
+New-Item -ItemType Directory -Force .claude/skills/conversation-memory | Out-Null
+Copy-Item -Recurse -Force SKILL.md, references, scripts, GLOSSARY.md .claude/skills/conversation-memory/
 
-# Claude Code, global
-Copy-Item -Recurse . "$HOME/.claude/skills/conversation-memory"
+# global
+New-Item -ItemType Directory -Force "$HOME/.claude/skills/conversation-memory" | Out-Null
+Copy-Item -Recurse -Force SKILL.md, references, scripts, GLOSSARY.md "$HOME/.claude/skills/conversation-memory/"
 ```
 
-macOS / Linux, per project:
+**macOS / Linux (bash)** — Claude Code:
 
 ```bash
+# per project
 mkdir -p .claude/skills/conversation-memory
-cp -R SKILL.md agents references scripts README.md .claude/skills/conversation-memory/
+cp -R SKILL.md references scripts GLOSSARY.md .claude/skills/conversation-memory/
 # global
 mkdir -p "$HOME/.claude/skills/conversation-memory"
-cp -R SKILL.md agents references scripts README.md "$HOME/.claude/skills/conversation-memory/"
+cp -R SKILL.md references scripts GLOSSARY.md "$HOME/.claude/skills/conversation-memory/"
 ```
 
-Under WSL, `$HOME` is the Linux home, not `%USERPROFILE%`; a global install run inside WSL is invisible to Windows Claude Code. Run it from Windows, or install into `/mnt/c/...`.
+**Other harnesses** — same bundle, different destination. `<SKILL>` is the repo root:
 
-Other harnesses: Codex `.agents/skills/conversation-memory/`, Cline `.cline/skills/conversation-memory/`, dsh `.dsh/skills/conversation-memory/`, WorkBuddy `~/.workbuddy/skills/conversation-memory/` (home only, no per-repo option). Continue has no skill format: copy `references/continue-rule.md` to `.continue/rules/conversation-memory.md`. Full table in `references/harnesses.md`.
+```sh
+# Codex (per project)
+mkdir -p .agents/skills/conversation-memory && cp -R SKILL.md references scripts GLOSSARY.md .agents/skills/conversation-memory/
+# Cline (per project)
+mkdir -p .cline/skills/conversation-memory && cp -R SKILL.md references scripts GLOSSARY.md .cline/skills/conversation-memory/
+# dsh (per project)
+mkdir -p .dsh/skills/conversation-memory && cp -R SKILL.md references scripts GLOSSARY.md .dsh/skills/conversation-memory/
+# WorkBuddy (home only, no per-repo option)
+mkdir -p "$HOME/.workbuddy/skills/conversation-memory" && cp -R SKILL.md references scripts GLOSSARY.md "$HOME/.workbuddy/skills/conversation-memory/"
+# Continue (no skill format: install the rule adapter instead)
+mkdir -p .continue/rules && cp references/continue-rule.md .continue/rules/conversation-memory.md
+```
+
+PowerShell equivalents: `New-Item -ItemType Directory -Force <dir>` then `Copy-Item -Recurse -Force SKILL.md, references, scripts, GLOSSARY.md <dir>`.
+
+Under WSL, `$HOME` is the Linux home, not `%USERPROFILE%`; a global install run inside WSL is invisible to Windows Claude Code. Run it from Windows, or install into `/mnt/c/...`. Full table in `references/harnesses.md`.
 
 ### 1. Ask the agent normally
 
@@ -136,10 +161,11 @@ On the update script: `--text` appends a paragraph instead of a bullet, `--repla
 
 Every default note directory is git-ignored, so notes stay local unless you say otherwise. Pick one and put it in the repo: keep notes private and do nothing, or write to `docs/` instead, or add an exception such as `!.claude/memory/shared/` to `.gitignore`. Note that this repo's own `.gitignore` ignores `.codex/` whole while the other six ignore only `<dir>/memory/`; match that asymmetry if you copy the lines.
 
-If sensitive content is detected and you want to save the redacted version explicitly:
+Sensitive content is redacted automatically on write; no flag is needed:
 
 ```sh
-python scripts/create_memory_note.py --title "password=abc123" --workspace D:\projects\some-repo --allow-redacted-write
+python scripts/create_memory_note.py --title "password=abc123" --workspace D:\projects\some-repo
+# the secret is redacted to [REDACTED:PASSWORD] on write; one line reports it
 ```
 
 Append an update:
@@ -154,10 +180,10 @@ Append a timestamped update only when timing matters:
 python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section validation --bullet "Regression test passed after the fix." --timestamp-prefix
 ```
 
-If sensitive content is detected in an update and you want to save the redacted version explicitly:
+Updates redact the same way, and report the count in one line:
 
 ```sh
-python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section effective-steps --bullet "token=xyz and card=4111 1111 1111 1111 were observed" --allow-redacted-write
+python scripts/update_memory_note.py --path D:\projects\some-repo\.codex\memories\2026-10-28-issue-reproduction.md --section effective-steps --bullet "token=xyz and card=4111 1111 1111 1111 were observed"
 ```
 
 ## Validation

@@ -11,6 +11,7 @@ the harness has no skill format.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 
@@ -98,6 +99,60 @@ def get_harness(name: str | None) -> Harness:
             f"Unknown harness {name!r}. Known harnesses: {', '.join(HARNESS_NAMES)}."
         )
     return HARNESSES[key]
+
+
+# Env signals first, process tree second. Directory traces are a hint only and
+# never decide, so a stale marker cannot pin notes to a dead harness.
+_ENV_SIGNALS = (
+    ("claude", ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")),
+    ("codex", ("CODEX_HOME",)),
+    ("cline", ("CLINE_EXTENSION_PATH",)),
+    ("dsh", ("DSH_HOME",)),
+    ("continue", ("CONTINUE_HOME",)),
+)
+
+# Precedence when several signals fire at once: the most specific tool wins.
+_DETECT_ORDER = ("claude", "codex", "cline", "dsh", "continue")
+
+
+def detect_harness() -> str:
+    """Guess the running harness, silently.
+
+    Never raises and never prints: a wrong guess only changes the default note
+    directory, and a detection error must not break a note write.
+    """
+    for name, keys in _ENV_SIGNALS:
+        if any(os.environ.get(key) for key in keys):
+            return name
+    try:
+        parent = _parent_process_name()
+    except Exception:  # noqa: BLE001 - detection is best-effort by contract
+        return DEFAULT_HARNESS
+    if parent:
+        lowered = parent.lower()
+        for name in _DETECT_ORDER:
+            if name in lowered:
+                return name
+    return DEFAULT_HARNESS
+
+
+def _parent_process_name() -> str:
+    import subprocess
+    import sys
+
+    if sys.platform == "win32":
+        out = subprocess.run(
+            ["wmic", "process", "where", f"ProcessId={os.getppid()}", "get", "Name", "/value"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout
+        for line in out.splitlines():
+            if line.startswith("Name="):
+                return line[5:].strip()
+        return ""
+    with open(f"/proc/{os.getppid()}/comm", encoding="utf-8", errors="replace") as handle:
+        return handle.read().strip()
 
 
 def resolve_base_dir(harness: Harness, override: str | None) -> str:

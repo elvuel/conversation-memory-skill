@@ -141,7 +141,7 @@ The note does **not** keep raw secrets, passwords, tokens, card numbers, or othe
 - **Shell:** command blocks are plain commands. The install block above is PowerShell; the POSIX equivalent follows it.
 - **Paths:** examples use `D:\projects\some-repo`. Under WSL use `/mnt/d/projects/some-repo`; passing a POSIX path to Windows Python is rejected with a message rather than silently resolved under the current drive.
 - **Read-only bundle:** the scripts import from their own directory, so they run from any cwd; a read-only `scripts/` simply skips writing `__pycache__`.
-- **CI:** `.github/workflows/qa.yml` runs the suite on Ubuntu, macOS and Windows under Python 3.9 and 3.12. It is manual (`workflow_dispatch`), not per-push.
+- **CI:** `.github/workflows/qa.yml` runs the suite on Ubuntu 24.04 and Windows under Python 3.12. It is manual (`workflow_dispatch`), not per-push. The macOS leg was dropped: its job cancelled with zero steps run on three consecutive dispatches.
 
 ## Usage
 

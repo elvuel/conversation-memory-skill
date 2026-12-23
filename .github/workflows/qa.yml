@@ -11,7 +11,9 @@ jobs:
       matrix:
         # ubuntu-24.04, not ubuntu-latest: the 26.04 image ships no CPython 3.9,
         # and setup-python fails the job before a single test runs.
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # macos-14, not macos-latest: macos-latest jobs came back cancelled with
+        # zero steps run on two consecutive dispatches, an image-level failure.
+        os: [ubuntu-24.04, macos-14, windows-latest]
         python-version: ["3.9", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
